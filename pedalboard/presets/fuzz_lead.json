@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "pedals": [
+    {
+      "type": "NoiseGate",
+      "name": "gate",
+      "bypass": false,
+      "params": {
+        "threshold_db": -55.0,
+        "hysteresis_db": 4.0,
+        "attack_ms": 1.0,
+        "hold_ms": 80.0,
+        "release_ms": 100.0,
+        "range_db": -80.0
+      }
+    },
+    {
+      "type": "Fuzz",
+      "name": "fuzz",
+      "bypass": false,
+      "params": {
+        "fuzz": 0.8,
+        "bias": 0.1,
+        "gate": 0.15,
+        "tone": 0.55,
+        "level_db": -8.0
+      }
+    },
+    {
+      "type": "Amp",
+      "name": "amp",
+      "bypass": false,
+      "params": {
+        "gain": 0.55,
+        "bass": 0.5,
+        "mid": 0.65,
+        "treble": 0.5,
+        "presence": 0.45,
+        "sag": 0.5,
+        "master_db": -8.0,
+        "cab": "off"
+      }
+    },
+    {
+      "type": "Cab",
+      "name": "cab",
+      "bypass": false,
+      "params": {
+        "voicing": "4x12",
+        "brightness": 0.0,
+        "mix": 1.0
+      }
+    },
+    {
+      "type": "Delay",
+      "name": "delay",
+      "bypass": false,
+      "params": {
+        "time_ms": 350.0,
+        "feedback": 0.45,
+        "lp_hz": 3000.0,
+        "mix": 0.28,
+        "pingpong": "off",
+        "sync": "on",
+        "bpm": 110.0,
+        "division": "1/8d"
+      },
+      "config": {
+        "stereo": true
+      }
+    },
+    {
+      "type": "Reverb",
+      "name": "reverb",
+      "bypass": false,
+      "params": {
+        "mix": 0.2,
+        "decay_s": 2.5,
+        "damping": 0.55,
+        "predelay_ms": 12.0
+      }
+    }
+  ]
+}

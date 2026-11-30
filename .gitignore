@@ -2,3 +2,5 @@ pcm/
 .venv/
 __pycache__/
 .pytest_cache/
+demos/out/
+*.wav

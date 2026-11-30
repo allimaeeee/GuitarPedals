@@ -1,0 +1,98 @@
+{
+  "version": 1,
+  "pedals": [
+    {
+      "type": "NoiseGate",
+      "name": "gate",
+      "bypass": false,
+      "params": {
+        "threshold_db": -58.0,
+        "hysteresis_db": 4.0,
+        "attack_ms": 1.0,
+        "hold_ms": 50.0,
+        "release_ms": 100.0,
+        "range_db": -80.0
+      }
+    },
+    {
+      "type": "Compressor",
+      "name": "comp",
+      "bypass": false,
+      "params": {
+        "threshold_db": -20.0,
+        "ratio": 2.5,
+        "attack_ms": 10.0,
+        "release_ms": 120.0,
+        "knee_db": 6.0,
+        "makeup_db": 2.0,
+        "mix": 1.0,
+        "detector": "rms"
+      }
+    },
+    {
+      "type": "Overdrive",
+      "name": "od",
+      "bypass": false,
+      "params": {
+        "drive": 0.45,
+        "tone": 0.55,
+        "level_db": -3.0,
+        "asymmetry": 0.5
+      }
+    },
+    {
+      "type": "Amp",
+      "name": "amp",
+      "bypass": false,
+      "params": {
+        "gain": 0.45,
+        "bass": 0.5,
+        "mid": 0.6,
+        "treble": 0.55,
+        "presence": 0.5,
+        "sag": 0.4,
+        "master_db": -6.0,
+        "cab": "off"
+      }
+    },
+    {
+      "type": "Cab",
+      "name": "cab",
+      "bypass": false,
+      "params": {
+        "voicing": "4x12",
+        "brightness": 0.0,
+        "mix": 1.0
+      }
+    },
+    {
+      "type": "Delay",
+      "name": "delay",
+      "bypass": false,
+      "params": {
+        "time_ms": 330.0,
+        "feedback": 0.3,
+        "lp_hz": 3500.0,
+        "mix": 0.15,
+        "pingpong": "off",
+        "sync": "off",
+        "bpm": 120.0,
+        "division": "1/8d"
+      },
+      "config": {
+        "stereo": true
+      }
+    },
+    {
+      "type": "Reverb",
+      "name": "reverb",
+      "bypass": false,
+      "params": {
+        "mix": 0.12,
+        "decay_s": 1.2,
+        "damping": 0.6,
+        "predelay_ms": 12.0
+      }
+    }
+  ]
+}

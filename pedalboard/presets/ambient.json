@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "pedals": [
+    {
+      "type": "Compressor",
+      "name": "comp",
+      "bypass": false,
+      "params": {
+        "threshold_db": -28.0,
+        "ratio": 3.0,
+        "attack_ms": 20.0,
+        "release_ms": 300.0,
+        "knee_db": 6.0,
+        "makeup_db": 4.0,
+        "mix": 1.0,
+        "detector": "rms"
+      }
+    },
+    {
+      "type": "Chorus",
+      "name": "chorus",
+      "bypass": false,
+      "params": {
+        "rate": 0.35,
+        "depth_ms": 5.0,
+        "delay_ms": 12.0,
+        "mix": 0.5,
+        "spread": 1.0
+      }
+    },
+    {
+      "type": "Amp",
+      "name": "amp",
+      "bypass": false,
+      "params": {
+        "gain": 0.1,
+        "bass": 0.5,
+        "mid": 0.45,
+        "treble": 0.5,
+        "presence": 0.3,
+        "sag": 0.1,
+        "master_db": -4.0,
+        "cab": "off"
+      }
+    },
+    {
+      "type": "Cab",
+      "name": "cab",
+      "bypass": false,
+      "params": {
+        "voicing": "2x12",
+        "brightness": 0.0,
+        "mix": 1.0
+      }
+    },
+    {
+      "type": "Delay",
+      "name": "delay",
+      "bypass": false,
+      "params": {
+        "time_ms": 350.0,
+        "feedback": 0.6,
+        "lp_hz": 2500.0,
+        "mix": 0.4,
+        "pingpong": "on",
+        "sync": "on",
+        "bpm": 110.0,
+        "division": "1/4d"
+      },
+      "config": {
+        "stereo": true
+      }
+    },
+    {
+      "type": "Reverb",
+      "name": "reverb",
+      "bypass": false,
+      "params": {
+        "mix": 0.5,
+        "decay_s": 6.0,
+        "damping": 0.65,
+        "predelay_ms": 30.0
+      }
+    },
+    {
+      "type": "EQ",
+      "name": "eq",
+      "bypass": false,
+      "params": {
+        "ls_freq": 150.0,
+        "ls_gain": -3.0,
+        "b1_freq": 300.0,
+        "b1_gain": 0.0,
+        "b1_q": 1.0,
+        "b2_freq": 1000.0,
+        "b2_gain": 0.0,
+        "b2_q": 1.0,
+        "b3_freq": 3500.0,
+        "b3_gain": 0.0,
+        "b3_q": 1.0,
+        "hs_freq": 6000.0,
+        "hs_gain": -4.0
+      }
+    }
+  ]
+}
