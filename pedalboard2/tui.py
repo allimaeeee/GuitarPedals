@@ -35,7 +35,7 @@ from .core import REGISTRY
 from .realtime import RealtimeHost, list_presets, load_board, warmup
 
 EFFECT_ORDER = ["Gain", "Overdrive", "Fuzz", "Distortion", "Amp", "Delay", "Chorus", "Phaser", "Univibe", "Reverb", "PitchShifter", "Octaver", "Tuner", "Looper"]
-SPECIAL_NAMES = {"EQ": "EQ", "DIBox": "DI Box"}
+SPECIAL_NAMES = {}
 
 CONNECT_TEXT = [
     "1. Plug the USB audio interface into the Mac.",

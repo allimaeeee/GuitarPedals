@@ -13,9 +13,8 @@ SCRIPT = textwrap.dedent("""
     from pedalboard2.pedals import *
     t = np.arange(3000) / 44100
     x = (0.3 * np.sin(2*np.pi*220*t) * np.exp(-3*t))
-    pedals = [NoiseGate(name="g"), Compressor(name="c"), Wah(name="w", mode="envelope"), Overdrive(name="o"),
-              Amp(name="a"), Cab(name="cab"), EQ(name="e", b2_gain=5.0), Filter(name="f", resonance=3.0), Chorus(name="ch"),
-              Delay(name="d"), Reverb(name="r")]
+    pedals = [Overdrive(name="o"), Fuzz(name="fz"), Distortion(name="di"), Amp(name="a", cab="2x12"), Phaser(name="ph"),
+              Univibe(name="uv"), Chorus(name="ch"), PitchShifter(name="ps"), Octaver(name="oc"), Delay(name="d"), Reverb(name="r")]
     y = render(Board(pedals, sr=44100, channels=1), x, 44100, block=256)
     np.save(sys.argv[1], y); print(HAVE_NUMBA)
 """)

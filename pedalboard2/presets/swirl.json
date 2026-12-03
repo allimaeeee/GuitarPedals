@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "pedals": [
+    {
+      "type": "Amp",
+      "name": "amp",
+      "bypass": false,
+      "params": {
+        "gain": 0.2,
+        "bass": 0.45,
+        "mid": 0.55,
+        "treble": 0.6,
+        "presence": 0.5,
+        "sag": 0.1,
+        "master_db": -4.0,
+        "cab": "1x12"
+      }
+    },
+    {
+      "type": "Univibe",
+      "name": "univibe",
+      "bypass": false,
+      "params": {
+        "mode": "chorus",
+        "rate": 0.9,
+        "intensity": 0.85,
+        "freq_min": 250.0,
+        "freq_max": 2500.0,
+        "feedback": 0.25,
+        "volume_db": 0.0,
+        "sync": "off",
+        "bpm": 120.0,
+        "division": "1/2"
+      }
+    },
+    {
+      "type": "Phaser",
+      "name": "phaser",
+      "bypass": false,
+      "params": {
+        "rate": 0.3,
+        "depth": 0.7,
+        "freq_min": 300.0,
+        "freq_max": 3500.0,
+        "feedback": 0.4,
+        "stages": "4",
+        "wave": "sine",
+        "mix": 0.35,
+        "sync": "off",
+        "bpm": 120.0,
+        "division": "1/2"
+      }
+    },
+    {
+      "type": "Reverb",
+      "name": "reverb",
+      "bypass": false,
+      "params": {
+        "mix": 0.15,
+        "decay_s": 1.6,
+        "damping": 0.5,
+        "predelay_ms": 12.0
+      }
+    }
+  ]
+}

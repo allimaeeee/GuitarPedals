@@ -4,30 +4,29 @@ import numpy as np
 import pytest
 
 from pedalboard2 import Board, Parallel, process_pq, render
-from pedalboard2.pedals import (Amp, Cab, Chorus, Compressor, Delay, Distortion, EQ, Filter, Gain,
-                                NoiseGate, Overdrive, Reverb, Wah)
+from pedalboard2.pedals import Amp, Chorus, Delay, Gain, Overdrive, Phaser, Reverb
 
 from .conftest import SR, guitarish
 
 
 def chain():
-    return [NoiseGate(name="gate"), Compressor(name="comp"), Overdrive(name="od", drive=0.7),
-            EQ(name="eq", b2_gain=4.0), Delay(name="delay", mix=0.2), Reverb(name="verb", mix=0.2)]
+    return [Overdrive(name="od", drive=0.7), Phaser(name="phaser"), Chorus(name="chorus"),
+            Delay(name="delay", mix=0.2), Reverb(name="verb", mix=0.2)]
 
 
 def test_set_order_has_no_discontinuity():
     t = np.arange(SR) / SR
     x = (0.3 * np.sin(2 * np.pi * 220 * t + 1.0))[None]
-    b = Board([Overdrive(name="od", drive=0.9), Filter(name="lp", mode="lowpass", cutoff=800.0, resonance=3.0)],
+    b = Board([Overdrive(name="od", drive=0.9), Amp(name="amp", cab="2x12", gain=0.3)],
               sr=SR, max_block=256, channels=1)
     steady_a = render(b, x, SR, [], block=256)
-    steady_b = render(b, x, SR, [(0.0, ("order", ["lp", "od"], 1.0))], block=256)
+    steady_b = render(b, x, SR, [(0.0, ("order", ["amp", "od"], 1.0))], block=256)
     ref = max(np.abs(np.diff(steady_a)).max(), np.abs(np.diff(steady_b)).max())
     for t_sw in (0.3, 0.3001, 0.4137):                      # include block-misaligned switch times
-        y = render(b, x, SR, [(t_sw, ("order", ["lp", "od"], 20.0))], block=256)
+        y = render(b, x, SR, [(t_sw, ("order", ["amp", "od"], 20.0))], block=256)
         assert np.abs(np.diff(y)).max() < 1.3 * ref, t_sw
     # the order really changed afterwards
-    y = render(b, x, SR, [(0.3, ("order", ["lp", "od"], 20.0))], block=256)
+    y = render(b, x, SR, [(0.3, ("order", ["amp", "od"], 20.0))], block=256)
     assert np.allclose(y[:, -4000:], steady_b[:, -4000:], atol=1e-3)
     assert not np.allclose(steady_a[:, -4000:], steady_b[:, -4000:], atol=1e-2)
 
@@ -35,7 +34,7 @@ def test_set_order_has_no_discontinuity():
 def test_set_order_validates_and_noop():
     b = Board(chain(), sr=SR, channels=1)
     with pytest.raises(ValueError):
-        b.set_order(["gate", "comp"])
+        b.set_order(["od", "phaser"])
     b.set_order(b.names)           # no-op
     assert b._old is None
 
@@ -52,14 +51,14 @@ def test_set_order_crossfade_is_equal_power():
 
 def test_set_state_applies_order_params_bypass():
     b = Board(chain(), sr=SR, channels=1)
-    b.set_state({"order": ["comp", "gate", "od", "eq", "delay", "verb"],
+    b.set_state({"order": ["phaser", "od", "chorus", "delay", "verb"],
                  "params": {"od": {"drive": 0.1}}, "bypass": {"verb": True}})
-    assert b.names[0] == "comp" and b.find("od").get_param("drive") == 0.1 and b.find("verb").bypass
+    assert b.names[0] == "phaser" and b.find("od").get_param("drive") == 0.1 and b.find("verb").bypass
 
 
 def test_json_preset_round_trip(tmp_path):
     b = Board(chain() + [Parallel([[Chorus(name="ch")], [Gain(name="dry")]], mix=[0.5, 0.5], name="par"),
-                         Cab(name="cab", voicing="2x12")], sr=SR, channels=1)
+                         Amp(name="amp", cab="2x12")], sr=SR, channels=1)
     b.find("od").set_param("drive", 0.33)
     b.find("verb").set_bypass(True)
     d = json.loads(json.dumps(b.to_dict()))
@@ -97,8 +96,8 @@ def test_parallel_block_invariance_and_automation():
 
 def test_render_events_match_manual_block_processing():
     x = guitarish(30000)[None]
-    events = [(0.10, ("param", "od", "drive", 0.95)), (0.15, ("order", ["comp", "gate", "od", "eq", "delay", "verb"])),
-              (0.30, ("bypass", "delay", True)), (0.45, ("state", {"params": {"eq": {"b2_gain": -6.0}}})),
+    events = [(0.10, ("param", "od", "drive", 0.95)), (0.15, ("order", ["phaser", "od", "chorus", "delay", "verb"])),
+              (0.30, ("bypass", "delay", True)), (0.45, ("state", {"params": {"phaser": {"depth": 0.3}}})),
               (0.50, ("bypass", "delay", False))]
     y = render(Board(chain(), sr=SR, channels=1), x, SR, events, block=500)
     # manual: same events at exact samples, own block loop (different block size)
@@ -131,9 +130,8 @@ def test_render_tail_and_float32_output():
     assert y.dtype == np.float32 and y.shape == (2, 1000 + SR) and np.abs(y[:, 1000:]).max() > 0
 
 
-def test_chain_of_all_tier1_runs_stereo_and_is_finite():
-    pedals = [NoiseGate(name="g"), Compressor(name="c"), Wah(name="w"), Overdrive(name="o"), Amp(name="a"),
-              Cab(name="cab"), EQ(name="e"), Chorus(name="ch"), Delay(name="d"), Reverb(name="r")]
+def test_a_long_chain_runs_stereo_and_is_finite():
+    pedals = [Overdrive(name="o"), Amp(name="a"), Phaser(name="p"), Chorus(name="ch"), Delay(name="d"), Reverb(name="r")]
     y = render(Board(pedals, sr=SR, channels=1), guitarish(20000), SR, block=256)
     assert y.shape[0] == 2 and np.isfinite(y).all()
 

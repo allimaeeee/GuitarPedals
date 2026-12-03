@@ -89,7 +89,7 @@ def test_stability(pedal_name, setting):
             _extreme(p, setting)
         y = run_blocks(p, x[None], 512)
         assert np.isfinite(y).all(), f"{pedal_name} {setting} {sname}: NaN/inf"
-        bound = 2000 if pedal_name == "EQ" else 200   # EQ: 5 bands x +18 dB can legitimately stack to ~+54 dB
+        bound = 200
         assert np.abs(y).max() < bound, f"{pedal_name} {setting} {sname}: unbounded ({np.abs(y).max()})"
 
 

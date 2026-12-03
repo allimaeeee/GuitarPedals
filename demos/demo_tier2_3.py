@@ -1,4 +1,4 @@
-"""Tier 2/3 demos: phaser, tremolo, univibe, pitch shifter/octaver, tuner, looper, DI re-amp.
+"""Tier 2/3 demos: phaser, univibe, pitch shifter/octaver, tuner, looper.
 
 Run:  PYTHONPATH=.:demos python demos/demo_tier2_3.py   -> demos/out/t2_*.wav, t3_*.wav
 """
@@ -8,8 +8,7 @@ import numpy as np
 
 from demo_ks_guitar import SR, ks_note, midi_hz, riff, write_wav
 from pedalboard2 import Board, render
-from pedalboard2.pedals import (Amp, Cab, DIBox, Delay, Fuzz, Looper, Octaver, Overdrive, Phaser, PitchShifter,
-                                Reverb, Tremolo, Tuner, Univibe)
+from pedalboard2.pedals import (Amp, Looper, Octaver, Overdrive, Phaser, PitchShifter, Reverb, Tuner, Univibe)
 
 OUT = Path(__file__).resolve().parent / "out"
 BPM = 110.0
@@ -23,7 +22,7 @@ def save(name, y, peak=0.7):
 
 
 def amp_chain(*extra):
-    return [Amp(name="amp", gain=0.25, master_db=-4.0), Cab(name="cab", voicing="2x12"), *extra]
+    return [Amp(name="amp", gain=0.25, master_db=-4.0, cab="2x12"), *extra]
 
 
 if __name__ == "__main__":
@@ -34,9 +33,7 @@ if __name__ == "__main__":
         save(name, render(Board(pedals, sr=SR, channels=1), x, SR, list(ev), block=512, tail_sec=tail))
 
     go("t2_phaser.wav", amp_chain(Phaser(name="ph", rate=0.4, depth=0.9, feedback=0.6, stages="6", mix=0.6)))
-    go("t2_tremolo_sine.wav", amp_chain(Tremolo(name="tr", sync="on", bpm=BPM, division="1/8", depth=0.7)))
-    go("t2_tremolo_square.wav", amp_chain(Tremolo(name="tr", shape="square", sync="on", bpm=BPM, division="1/16", depth=1.0)))
-    go("t2_univibe.wav", [Overdrive(name="od", drive=0.35, level_db=-4.0), Univibe(name="uv", rate=0.8, intensity=0.9), *amp_chain()[:0]]
+    go("t2_univibe.wav", [Overdrive(name="od", drive=0.35, level_db=-4.0), Univibe(name="uv", rate=0.8, intensity=0.9)]
        + amp_chain())
     go("t2_octaver.wav", [Octaver(name="oct", down=0.8, up=0.0, dry=0.6)] + amp_chain())
     go("t2_pitch_fifth_up.wav", [PitchShifter(name="ps", semitones=7.0, mix=0.5, window_ms=60.0)] + amp_chain())
@@ -66,14 +63,3 @@ if __name__ == "__main__":
           (2 * bar, ("param", "lp", "state", "overdub")), (4 * bar, ("param", "lp", "state", "play"))]
     save("t3_looper.wav", render(Board([lp, *amp_chain(), Reverb(name="rv", mix=0.15)], sr=SR, channels=1), inp, SR, ev, block=512, tail_sec=2.0))
     print(f"  looper length = {lp.length} samples = {lp.length / SR / bar:.3f} bars")
-
-    # DI box + re-amp: capture the dry guitar, process live through one preset, re-amp the DI through another
-    from demo_ks_guitar import PRESETS
-    live = Board.load(PRESETS / "crunch.json", sr=SR, channels=1)
-    live.pedals.insert(0, DIBox(name="di"))
-    live.prepare(SR, 512, 1)
-    wet, taps = render(live, x, SR, block=512, tail_sec=2.0, return_taps=True)
-    save("t3_di_live_crunch.wav", wet)
-    save("t3_di_dry.wav", taps["di"], peak=0.9)
-    reamp = Board.load(PRESETS / "fuzz_lead.json", sr=SR, channels=1)
-    save("t3_di_reamped_fuzz.wav", render(reamp, taps["di"][0], SR, block=512, tail_sec=2.0))

@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 
 from pedalboard2 import Board, render
-from pedalboard2.pedals import Amp, DIBox, Delay, Gain, Overdrive, Reverb
+from pedalboard2.pedals import Delay, Gain, Overdrive, Reverb
 from pedalboard2.realtime import RealtimeHost, benchmark, list_presets, load_board, warmup
 
 from .conftest import guitarish
@@ -62,23 +62,18 @@ def test_preset_swap_is_click_free_and_changes_sound():
     ref = np.abs(np.diff(run_host(host, x[:B * 40]), axis=0)).max()
     host.load_preset("crunch")
     y = run_host(host, x)
-    assert host.board.names[2] == "od" and host._old is None
+    assert host.board.names[0] == "od" and host._old is None
     assert np.abs(np.diff(y, axis=0)).max() < 4 * max(ref, 0.05)
 
 
-def test_master_clip_protects_output_and_di_tap_goes_to_extra_channels():
+def test_master_clip_protects_output():
     x = guitarish(B * 20, sr=SR).astype(np.float32)
     host = RealtimeHost(Board([Gain(name="g", gain_db=36.0)], sr=SR, channels=1, max_block=B), SR, B, master_db=12.0)
     assert np.abs(run_host(host, x)).max() <= 1.0
-    b = Board([DIBox(name="di"), Amp(name="amp")], sr=SR, channels=1, max_block=B)
-    host = RealtimeHost(b, SR, B, di_out=(2, 3)); host.out_channels = 4
-    y = run_host(host, x)
-    assert np.allclose(y[:, 2], x[:len(y)], atol=1e-6) and np.allclose(y[:, 3], y[:, 2])
-    assert not np.allclose(y[:, 0], y[:, 2], atol=1e-2)
 
 
 def test_benchmark_reports_load_for_all_presets():
-    assert set(list_presets()) >= {"clean", "crunch", "funk_wah", "fuzz_lead", "ambient"}
+    assert set(list_presets()) >= {"clean", "crunch", "swirl", "fuzz_lead", "ambient"}
     for name in ("clean", "ambient"):
         r = benchmark(load_board(name, SR, B), SR, B, seconds=1.0)
         assert r["mean_load_pct"] < 100 and r["budget_ms"] == pytest.approx(1e3 * B / SR)

@@ -14,9 +14,9 @@ Code I wrote for course assignments, reused or adapted here:
 | Assignment 6, `task3_convolve` | `tests2/` | Direct-convolution reference for testing `fft_conv` |
 | Final Composition, `src/reverb_ir.py` (`make_ir`, `reverb`) | `pedalboard2/dsp/ir_synth.py` `reverb_ir`, `pedalboard2/pedals/reverb.py` | Origin of the reverb IR design: exponentially decaying noise (-60 dB at the decay time), a bright-to-dark blend over time, soft onset, predelay, unit-energy normalization. The pedal version adds early reflections and three bands, and convolves block by block (partitioned convolution) instead of in one shot |
 | Assignment 6, `task6_filter_via_convolution` | `pedalboard2/dsp/ir_synth.py` | Idea of truncating an IR where it falls below -60 dB |
-| `envelope.py`, `osc(f_0, N, n)` | LFOs in chorus, tremolo, phaser, wah | Idea of driving an oscillator from a global sample index so blocks stay phase-continuous |
+| `envelope.py`, `osc(f_0, N, n)` | LFOs in chorus, phaser, univibe | Idea of driving an oscillator from a global sample index so blocks stay phase-continuous |
 | Assignment 7, grain extraction / STFT code | `pedalboard2/pedals/pitch.py` (if used) | Possible basis for the pitch shifter |
-| Assignment 5, `soundbath.ipynb` (`tremolo_gain`, `to_stereo`) | `pedalboard2/pedals/tremolo.py` (reference only) | Reference for tremolo and stereo handling |
+| Assignment 5, `soundbath.ipynb` (`tremolo_gain`, `to_stereo`) | (reference only; the tremolo pedal was removed) | Reference for LFO amplitude modulation and stereo handling |
 
 ## `pedalboard/` (the version I am writing myself)
 
@@ -32,24 +32,22 @@ Code I wrote for course assignments, reused or adapted here:
 
 ## DSP references
 
-- R. Bristow-Johnson, "Cookbook formulae for audio EQ biquad filter coefficients" (the "Audio EQ Cookbook"). EQ, filter, wah, and tone-stack biquads.
+- R. Bristow-Johnson, "Cookbook formulae for audio EQ biquad filter coefficients" (the "Audio EQ Cookbook"). Amp tone stack, presence and drive-pedal tone filters (biquads).
 - K. Karplus and A. Strong, "Digital Synthesis of Plucked-String and Drum Timbres," *Computer Music Journal* 7(2), 1983. Test-guitar pluck.
 - M. R. Schroeder, "Natural Sounding Artificial Reverberation," *JAES* 10(3), 1962; and J. Smith, "Freeverb" (public-domain algorithm, as documented in J. O. Smith's *Physical Audio Signal Processing*, CCRMA). Optional algorithmic reverb.
-- J. O. Smith, *Introduction to Digital Filters*, *Physical Audio Signal Processing*, and *Spectral Audio Signal Processing*, CCRMA, https://ccrma.stanford.edu/~jos/. State-variable filter, delay-line interpolation, allpass/phaser, convolution.
+- J. O. Smith, *Introduction to Digital Filters*, *Physical Audio Signal Processing*, and *Spectral Audio Signal Processing*, CCRMA, https://ccrma.stanford.edu/~jos/. Delay-line interpolation, allpass/phaser, convolution.
 - J. O. Smith, "An Allpass Approach to Digital Phasing and Flanging," *Proc. ICMC*, 1984. Phaser and Univibe-style cascaded all-pass stages.
 - A. de Cheveigné and H. Kawahara, "YIN, a fundamental frequency estimator for speech and music," *JASA* 111(4), 2002. Tuner.
-- U. Zölzer (ed.), *DAFX: Digital Audio Effects*, 2nd ed., Wiley, 2011. Compressor, gate, chorus, tremolo, phaser, pitch shifting (delay-line modulation with cross-faded taps), waveshaper and oversampling chapters.
+- U. Zölzer (ed.), *DAFX: Digital Audio Effects*, 2nd ed., Wiley, 2011. Chorus, phaser, pitch shifting (delay-line modulation with cross-faded taps), waveshaper and oversampling chapters.
 - J. Pekonen, V. Välimäki et al., work on antialiased waveshaping and oversampling (e.g. "Antialiasing Oscillators in Subtractive Synthesis," *IEEE Signal Processing Magazine*, 2007), as background for oversampled clipping.
 - W. G. Gardner, "Efficient Convolution without Input-Output Delay," *JAES* 43(3), 1995. Partitioned convolution.
-- D. Giannoulis, M. Massberg, J. D. Reiss, "Digital Dynamic Range Compressor Design: A Tutorial and Analysis," *JAES* 60(6), 2012. Compressor gain computer and soft knee.
-- A. Simper, "Linear Trapezoidal Integrated State Variable Filter" (Cytomic technical note), and V. Zavalishin, *The Art of VA Filter Design*. Zero-delay-feedback state-variable filter.
 - A. V. Oppenheim and R. W. Schafer, *Discrete-Time Signal Processing*, ch. on homomorphic processing (cepstrum). Minimum-phase cabinet IR from a magnitude curve.
 - J. O. Smith, *Physical Audio Signal Processing*, interpolation chapters (cubic Hermite). Fractional delay reads.
 - D. Yeh and J. O. Smith, "Simulating Guitar Distortion Circuits Using Wave Digital and Nonlinear State-Space Formulations," DAFx-08. Overdrive/distortion voicing background.
 
 ## Pedal and amp design inspirations (behavior only, no circuits or code copied)
 
-Tube-Screamer-style overdrive (mid-hump pre-EQ), Fuzz Face-style fuzz, Uni-Vibe-style phaser (uneven stages, lamp-like LFO), Cry Baby-style wah, loop-station workflow for the looper, and Fender/Marshall-style tone stacks. These inform voicing choices only.
+Tube-Screamer-style overdrive (mid-hump pre-EQ), Fuzz Face-style fuzz, Uni-Vibe-style phaser (uneven stages, lamp-like LFO), loop-station workflow for the looper, and Fender/Marshall-style tone stacks. These inform voicing choices only.
 
 ## Audio and data
 

@@ -92,11 +92,10 @@ class Stats:
 
 class RealtimeHost:
     def __init__(self, board, samplerate=48000, blocksize=128, in_channel=0, out_channels=2,
-                 in_channels=1, input_device=None, output_device=None, master_db=0.0, di_out=None):
+                 in_channels=1, input_device=None, output_device=None, master_db=0.0):
         self.sr, self.block = int(samplerate), int(blocksize)
         self.in_channel, self.in_channels, self.out_channels = in_channel, max(in_channels, in_channel + 1), out_channels
         self.input_device, self.output_device = input_device, output_device
-        self.di_out = di_out                       # e.g. (2, 3): output channels for the first DIBox tap
         self.master = 10.0 ** (master_db / 20.0)
         self.board = board
         self.board.prepare(self.sr, self.block, 1)
@@ -158,13 +157,6 @@ class RealtimeHost:
             outdata[:, :nout] = y[:nout].T * self.master
             if y.shape[0] == 1 and self.out_channels > 1:
                 outdata[:, 1] = outdata[:, 0]
-            if self.di_out is not None:
-                taps = self.board.taps()
-                if taps:
-                    t = next(iter(taps.values()))
-                    for k, ch in enumerate(self.di_out):
-                        if ch < outdata.shape[1]:
-                            outdata[:, ch] = t[min(k, t.shape[0] - 1)]
             np.clip(outdata, -1.0, 1.0, out=outdata)
         except Exception as e:
             outdata[:] = 0.0
@@ -181,7 +173,7 @@ class RealtimeHost:
 
     def start(self):
         sd = _sd()
-        nout = max(self.out_channels, (max(self.di_out) + 1) if self.di_out else 0)
+        nout = self.out_channels
         self.out_channels = nout
         warmup(self.board, self.block)
         self.stream = sd.Stream(device=(self.input_device, self.output_device), samplerate=self.sr,
@@ -362,7 +354,6 @@ def main(argv=None):
     ap.add_argument("--block", default="128", help="block size (128-256 typical); --bench accepts a comma list")
     ap.add_argument("--preset", default="clean")
     ap.add_argument("--master-db", type=float, default=0.0)
-    ap.add_argument("--di-out", default=None, help="output channels for a DIBox tap, e.g. 2,3")
     ap.add_argument("--file", default=None, help="process this WAV through the live callback instead of the sound card")
     ap.add_argument("--out", default="realtime_out.wav", help="output WAV for --file")
     ap.add_argument("--bench", action="store_true", help="measure callback load (no audio hardware)")
@@ -393,9 +384,8 @@ def main(argv=None):
     sd = _sd()
     sr = args.rate or int(sd.query_devices(args.output, "output")["default_samplerate"])
     board = load_board(args.preset, sr, blocks[0])
-    di = tuple(int(c) for c in args.di_out.split(",")) if args.di_out else None
     host = RealtimeHost(board, sr, blocks[0], in_channel=args.in_channel, input_device=args.input,
-                        output_device=args.output, master_db=args.master_db, di_out=di)
+                        output_device=args.output, master_db=args.master_db)
     host.start()
     print(f"running: preset={args.preset} sr={sr} block={blocks[0]} ({1e3 * blocks[0] / sr:.2f} ms/block)  -- use headphones")
     repl(host)

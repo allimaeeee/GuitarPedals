@@ -20,8 +20,8 @@ def b():
 
 
 def test_every_registered_effect_is_in_the_list_and_has_a_name_and_description():
-    assert set(EFFECT_ORDER) <= set(REGISTRY)
-    assert pretty("NoiseGate") == "Noise Gate" and pretty("EQ") == "EQ" and pretty("DIBox") == "DI Box"
+    assert set(EFFECT_ORDER) == set(REGISTRY) - {"Parallel"}                         # exactly the 14 pedals
+    assert len(EFFECT_ORDER) == 14
     assert pretty("PitchShifter") == "Pitch Shifter"
     for name in EFFECT_ORDER:
         summary, body = describe(REGISTRY[name])
@@ -95,15 +95,15 @@ def test_board_mode_walks_the_preset_chain():
     b = Browser(sr=SR, start_effect="Gain")
     b.load_preset("crunch"); b.commit()
     names = [type(p).__name__ for p in b.board.pedals]
-    assert b.mode == "board" and names[:3] == ["NoiseGate", "Compressor", "Overdrive"]
-    assert b.title == "Noise Gate" and b.position == (1, len(names))
-    b.step(+1); b.step(+1)
-    assert b.title == "Overdrive" and b.current() is b.board.pedals[2]
+    assert b.mode == "board" and names[:3] == ["Overdrive", "Amp", "Delay"]
+    assert b.title == "Overdrive" and b.position == (1, len(names))
+    b.step(+1)
+    assert b.title == "Amp" and b.current() is b.board.pedals[1]
     b.toggle_bypass()
-    assert b.board.pedals[2].bypass
+    assert b.board.pedals[1].bypass
     for _ in range(len(names)):
         b.step(+1)
-    assert b.title == "Overdrive"                                    # full circle
+    assert b.title == "Amp"                                          # full circle
     b.switch_mode(); b.commit()
     assert b.mode == "pedal" and len(b.board.pedals) == 1
 

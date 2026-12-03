@@ -5,17 +5,19 @@ The same code renders a composition offline (sample-accurate automation) and is
 meant to run in a real-time callback later.  It lives beside the older
 `pedalboard/` scaffold and does not touch it.
 
-Status: **Tiers 1, 2 and 3 complete**, including the real-time host (see "Real-time" below).
+Status: **14 pedals**, complete, plus the real-time host and a terminal UI (see below):
+Gain, Overdrive, Fuzz, Distortion, Amp (with built-in speaker cabinet), Delay, Chorus, Phaser, Univibe, Reverb,
+Pitch Shifter, Octaver, Tuner, Looper.
 
 ## Setup / run
 
     # venv used for this project (has pyquist, numpy, scipy, sounddevice, matplotlib, pytest, numba)
     source "~/Downloads/CMU/2026/Fall 2026/ICM/.venv/bin/activate"
     python -m pytest tests2 -q                      # ~1 min
-    PYTHONPATH=.:demos python demos/demo_ks_guitar.py   # demos/out/{dry,clean,crunch,funk_wah,fuzz_lead,ambient}.wav
+    PYTHONPATH=.:demos python demos/demo_ks_guitar.py   # demos/out/{dry,clean,crunch,swirl,fuzz_lead,ambient}.wav
     PYTHONPATH=.:demos python demos/demo_reroute.py     # demos/out/reroute*.wav
     PYTHONPATH=.:demos python demos/plot_responses.py   # demos/out/responses.png  (--show to open a window)
-    PYTHONPATH=.:demos python demos/demo_tier2_3.py     # phaser/tremolo/univibe/pitch/octaver/looper/DI WAVs + tuner printout
+    PYTHONPATH=.:demos python demos/demo_tier2_3.py     # phaser/univibe/pitch/octaver/looper WAVs + tuner printout
     python demos/make_presets.py                         # regenerate pedalboard2/presets/*.json
 
 `PEDALBOARD_NO_NUMBA=1` forces the pure-Python path (identical output, much slower for per-sample loops).
@@ -71,8 +73,7 @@ Tips and gotchas
 * `sounddevice is not installed in this Python`: you are not in the project venv; use the chained command above.
 * The REPL needs a real terminal window (it reads the keyboard); it quits immediately if started from a shell that
   gives it no input.
-* A **DI/line-out** tap can go to extra output channels: add a `DIBox` to the preset and pass `--di-out 2,3` (needs an
-  output device with 4+ channels).  Output is hard-clipped at +-1 as a safety; `master <dB>` trims the level.
+* Output is hard-clipped at +-1 as a safety; `master <dB>` trims the level.
 
 ## Switching modes while playing
 
@@ -96,16 +97,13 @@ changing one cross-fades old and new behaviour, so there is no click:
 | Pedal | Parameter | Values |
 |---|---|---|
 | `Distortion` | `mode` | `vintage`, `modern` |
-| `Wah` | `mode` | `manual` (use `pedal`), `envelope` (auto-wah), `lfo`; `sync` `on` + `bpm`/`division` for tempo sync |
-| `Filter` | `mode` | `lowpass`, `bandpass`, `highpass`, `notch` |
-| `Compressor` | `detector` | `rms`, `peak` |
 | `Delay` | `pingpong`, `sync`, `division` | `off`/`on`; tempo-synced note value (`1/8d`, `1/4`, ...) |
-| `Cab` | `voicing` | `4x12`, `2x12`, `1x12`, `direct` |
-| `Phaser` / `Tremolo` / `Univibe` | `stages`, `shape`, `mode` | e.g. `set trem shape square`, `set uv mode vibrato` |
+| `Amp` | `cab` | `4x12`, `2x12`, `1x12`, `direct`, `off` (the speaker cabinet) |
+| `Phaser` / `Univibe` | `stages`, `mode` | e.g. `set phaser stages 6`, `set uv mode vibrato` |
 | `Looper` | `state` | `record`, `play`, `overdub`, `stop`, `clear` (applies on the exact sample; set `quantize` to `beat`/`bar`) |
 
-Example session: `load crunch`, `set od drive 0.8`, `bypass delay on`, `set wah mode envelope`,
-`order wah od amp cab`, `save my_tone.json`.
+Example session: `load crunch`, `set od drive 0.8`, `bypass delay on`, `set amp cab 2x12`,
+`order amp od delay reverb`, `save my_tone.json`.
 
 ## Terminal interface (arrow keys)
 
@@ -135,13 +133,13 @@ The status line shows `AUDIO: LIVE`, the callback load and xruns.
 
 ```python
 from pedalboard2 import Board, Parallel, render, process_pq
-from pedalboard2.pedals import Overdrive, Amp, Cab, Delay, Reverb
+from pedalboard2.pedals import Overdrive, Amp, Delay, Reverb
 
-board = Board([Overdrive(name="od", drive=0.5), Amp(name="amp", cab="off"), Cab(name="cab"), Delay(name="dly"), Reverb(name="verb")],
+board = Board([Overdrive(name="od", drive=0.5), Amp(name="amp"), Delay(name="dly"), Reverb(name="verb")],
               sr=44100, channels=1)
 y = render(board, x, 44100, events=[
     (2.0, ("param", "od", "drive", 0.9)),              # smoothed, applied at the exact sample
-    (4.0, ("order", ["amp", "od", "cab", "dly", "verb"])),   # equal-power cross-fade of old/new chain
+    (4.0, ("order", ["amp", "od", "dly", "verb"])),   # equal-power cross-fade of old/new chain
     (6.0, ("bypass", "dly", True)),                    # 10 ms cross-fade
     (8.0, ("state", {"params": {"amp": {"gain": 0.9}}, "bypass": {"verb": False}})),
 ])                                                      # -> float32 (channels_out, n)
@@ -158,50 +156,41 @@ board.save("my.json"); Board.load("my.json")           # JSON presets
 * Mono-in -> stereo-out pedals declare `stereo_out = True` (Chorus, Reverb; Delay with `stereo=True`).
 * `Parallel(branches=[[...], [...]], mix=[...])` sits in a chain (empty branch = dry path); branch gains are smoothed params `mix0, mix1, ...`.
 
-## Tier 1 pedals (one file each in `pedalboard2/pedals/`; each docstring explains the DSP)
+## Pedals (one file each in `pedalboard2/pedals/`; each docstring explains the DSP)
 
 | Pedal | DSP technique |
 |---|---|
 | `Gain` | smoothed dB gain |
-| `NoiseGate` | peak follower + hysteresis + hold + attack/release |
-| `Compressor` | feed-forward RMS/peak detector, quadratic soft knee, attack/release on dB gain reduction, makeup, parallel mix |
 | `Overdrive` | pre-EQ (mid hump) -> asymmetric tanh, 2x oversampled -> DC block -> tone LP |
 | `Fuzz` | high gain -> gate/starve expander -> bias -> hard asymmetric clip, 2x oversampled |
 | `Distortion` | vintage (soft clip + tanh) / modern (3 stages, mid scoop) multi-stage clipping, 2x oversampled |
-| `EQ` | 5 RBJ biquads (shelf, 3 peaks, shelf), per-sample coefficients while automating |
-| `Filter` | TPT state-variable filter, LP/BP/HP/notch, log-smoothed cutoff, Q up to 30 |
-| `Wah` | resonant SVF band-pass; centre from manual pedal / envelope follower / tempo-synced LFO |
 | `Delay` | Hermite fractional delay, LP + saturator in the feedback loop, tempo sync, ping-pong |
 | `Chorus` | modulated short delays, quadrature LFOs for stereo spread |
 | `Reverb` | convolution with an IR synthesised in code (multi-band decaying stereo noise), zero-latency partitioned FFT convolution |
-| `Cab` | minimum-phase IR synthesised from an EQ curve (4x12 / 2x12 / 1x12 / direct), partitioned convolution |
-| `Amp` | input gain -> tone stack -> 2-stage oversampled preamp -> power-amp sag + saturation -> presence -> built-in cabinet (`cab` = 4x12/2x12/1x12/direct/off, default 4x12; set `off` when a separate `Cab` follows) -> master |
-
-## Tier 2 and 3 pedals
-
-| Pedal | DSP technique |
-|---|---|
+| `Amp` | input gain -> tone stack -> 2-stage oversampled preamp -> power-amp sag + saturation -> presence -> built-in speaker cabinet (IR synthesised from an EQ curve, `cab` = 4x12/2x12/1x12/direct/off, default 4x12, partitioned convolution) -> master |
 | `Phaser` | 2-8 cascaded first-order all-pass stages swept by an LFO (sine/triangle, Hz or tempo-synced), feedback, wet/dry notches |
-| `Tremolo` | amplitude modulation: sine / triangle / soft-edged square, tempo sync, stereo spread (auto-pan) |
 | `Univibe` | 4 all-pass stages with uneven frequencies + lamp-like asymmetric LFO, chorus / vibrato modes |
 | `PitchShifter` | delay-line (Doppler) shifter: sawtooth-swept delay, two taps cross-faded sin^2/cos^2, Hermite reads |
 | `Octaver` | two shifter voices (-1 / +1 octave) + dry |
 | `Tuner` | YIN pitch detection (FFT difference function, cumulative-mean normalisation, parabolic interpolation) -> note + cents; passes audio or mutes |
 | `Looper` | record / overdub / play / stop / clear state machine on the exact sample; start/end quantised to beats or bars; 2 ms seam fade; overdub feedback |
-| `Buffer` | DC-blocking high-pass + gentle high shelf (HF restore) + optional tanh warmth |
-| `DIBox` | passes audio through and publishes a tap (`board.taps()`, `render(..., return_taps=True)`) for a clean DI / re-amping or a second output |
 
 Notes: the pitch shifter is a time-domain design, so it flutters on low notes with short windows and smears with long
 ones (`window_ms`); at `semitones=0` the two taps form a fixed comb, so bypass it instead of using 0 st.  The tuner reads
 `.note`, `.cents`, `.frequency`, `.confidence` (or `.info()`).  Drive the looper with
 `("param", "lp", "state", "record" | "play" | "overdub" | "stop" | "clear")`.
 
-Building blocks in `pedalboard2/dsp/`: `biquad`, `svf`, `delayline`, `oversample` (polyphase 2x), `envelope`, `fft_conv`, `ir_synth`, `shapers`, `modulation` (all-pass cascade, pitch shifter).
+Building blocks in `pedalboard2/dsp/`: `biquad`, `delayline`, `oversample` (polyphase 2x), `envelope`, `fft_conv`, `ir_synth`, `shapers`, `modulation` (all-pass cascade, pitch shifter).
+
+## Web API
+
+`api/` wraps `render()` in a small FastAPI service (upload a recording, get it back processed, with parameter
+changes over time), for a front end hosted on Render; see `api/README.md`.
 
 ## Real-time (`pedalboard2/realtime.py`)
 
     python -m pedalboard2.realtime --list-devices
-    python -m pedalboard2.realtime --preset crunch --input 1 --output 2 --block 128 [--in-channel 0] [--di-out 2,3]
+    python -m pedalboard2.realtime --preset crunch --input 1 --output 2 --block 128 [--in-channel 0]
     python -m pedalboard2.realtime --bench --block 128,256       # callback load, no audio hardware
     python -m pedalboard2.realtime --bench-compare --block 128   # numba vs pure-Python fallback
 
@@ -215,11 +204,11 @@ Measured callback load (MacBook Air, 48 kHz, block 128 = 2.67 ms budget, 4 s of 
 
 | preset | numba mean load | numba max | pure-Python fallback mean load |
 |---|---|---|---|
-| clean | 29% | 540% (one 14 ms outlier) | 76% |
-| crunch | 28% | 43% | 83% |
-| funk_wah | 17% | 26% | 62% |
-| fuzz_lead | 31% | 62% | 80% |
-| ambient | 48% | 86% | 131% (over budget) |
+| clean | 23% | 606% (one 16 ms outlier) | 49% |
+| crunch | 26% | 41% | 64% |
+| swirl | 26% | 234% (one 6 ms outlier) | 58% |
+| fuzz_lead | 30% | 58% | 72% |
+| ambient | 40% | 126% | 108% (over budget) |
 
 numba is about 2-3x faster per block.  The fallback keeps most presets inside the budget on average (biquads use
 `scipy.signal.lfilter`; per-sample loops are plain Python), but `ambient` exceeds it and its max load is worse.  Both paths

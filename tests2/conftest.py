@@ -1,45 +1,32 @@
 import numpy as np
 import pytest
 
-from pedalboard2.pedals import (Amp, Buffer, Cab, Chorus, Compressor, DIBox, Delay, Distortion, EQ, Filter,
-                                Fuzz, Gain, Looper, NoiseGate, Octaver, Overdrive, Phaser, PitchShifter,
-                                Reverb, Tremolo, Tuner, Univibe, Wah)
+from pedalboard2.pedals import (Amp, Chorus, Delay, Distortion, Fuzz, Gain, Looper, Octaver, Overdrive, Phaser,
+                                PitchShifter, Reverb, Tuner, Univibe)
 
 SR = 44100
 
 # name -> factory returning a fresh pedal (name="p")
 FACTORIES = {
     "Gain": lambda: Gain(name="p"),
-    "NoiseGate": lambda: NoiseGate(name="p"),
-    "Compressor": lambda: Compressor(name="p"),
     "Overdrive": lambda: Overdrive(name="p"),
     "Fuzz": lambda: Fuzz(name="p"),
     "Distortion_vintage": lambda: Distortion(name="p", mode="vintage"),
     "Distortion_modern": lambda: Distortion(name="p", mode="modern"),
-    "EQ": lambda: EQ(name="p", b2_gain=6.0, ls_gain=3.0),
-    "Filter": lambda: Filter(name="p", resonance=4.0),
-    "Wah_manual": lambda: Wah(name="p"),
-    "Wah_env": lambda: Wah(name="p", mode="envelope"),
-    "Wah_lfo": lambda: Wah(name="p", mode="lfo"),
     "Delay_stereo": lambda: Delay(name="p"),
     "Delay_pingpong": lambda: Delay(name="p", pingpong="on"),
     "Delay_mono": lambda: Delay(name="p", stereo=False),
     "Chorus": lambda: Chorus(name="p"),
     "Reverb": lambda: Reverb(name="p"),
-    "Cab": lambda: Cab(name="p"),
     "Amp": lambda: Amp(name="p", gain=0.7),
     "Phaser": lambda: Phaser(name="p"),
     "Phaser_8_fb": lambda: Phaser(name="p", stages="8", feedback=0.8, wave="triangle"),
-    "Tremolo_sine": lambda: Tremolo(name="p"),
-    "Tremolo_square": lambda: Tremolo(name="p", shape="square", spread=1.0),
     "Univibe_chorus": lambda: Univibe(name="p"),
     "Univibe_vibrato": lambda: Univibe(name="p", mode="vibrato"),
     "PitchShifter": lambda: PitchShifter(name="p"),
     "Octaver": lambda: Octaver(name="p", up=0.4),
     "Tuner": lambda: Tuner(name="p"),
     "Looper": lambda: Looper(name="p", max_seconds=4.0),
-    "Buffer": lambda: Buffer(name="p"),
-    "DIBox": lambda: DIBox(name="p"),
 }
 
 

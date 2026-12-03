@@ -17,22 +17,29 @@ Signal flow (each stage is one idea):
    oversampled) models output-stage saturation.
 5. **Presence**: a high shelf at 3.5 kHz (0 .. +8 dB) -- a feedback-loop control
    in real amps.
-6. **Cabinet** (``cab`` = 4x12 / 2x12 / 1x12 / direct, or ``off``): the same
-   synthesized speaker IR as the Cab pedal (pedals/cab.py), applied by
+6. **Cabinet** (``cab`` = 4x12 / 2x12 / 1x12 / direct, or ``off``): a speaker
+   impulse response synthesized from an EQ curve (dsp/ir_synth.py ``cab_ir``:
+   low-end resonance, presence bump, roll-off above ~5 kHz), applied by
    zero-latency partitioned convolution.  Without it the amp sounds thin and
-   fizzy through headphones; set ``cab="off"`` if a separate Cab pedal follows.
+   fizzy through headphones.
 7. **Master** volume (dB).
 """
+from functools import lru_cache
+
 import numpy as np
 
 from ..core import Pedal, register
 from ..dsp.biquad import BiquadChain
 from ..dsp.fft_conv import PartitionedConvolver
-from ..dsp.ir_synth import CAB_VOICINGS
-from .cab import _cab
+from ..dsp.ir_synth import CAB_VOICINGS, cab_ir
 from ..dsp.envelope import follower_kernel, ms_to_coef
 from ..dsp.oversample import Oversampler2x
 from ..dsp.shapers import asym_tanh
+
+
+@lru_cache(maxsize=32)
+def _cab(sr, voicing, brightness):
+    return cab_ir(sr, voicing, int(round(2048 * sr / 44100)), brightness)
 
 
 @register

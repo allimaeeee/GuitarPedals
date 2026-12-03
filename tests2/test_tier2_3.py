@@ -2,8 +2,7 @@ import numpy as np
 import pytest
 
 from pedalboard2 import Board, render
-from pedalboard2.pedals import (Amp, Buffer, DIBox, Gain, Looper, Octaver, Phaser, PitchShifter, Tremolo,
-                                Tuner, Univibe)
+from pedalboard2.pedals import Amp, Gain, Looper, Octaver, Phaser, PitchShifter, Tuner, Univibe
 from pedalboard2.pedals.tuner import freq_to_note, yin
 
 from .conftest import SR, run_blocks, tone_gain_db
@@ -65,35 +64,6 @@ def test_phaser_tempo_sync_rate():
     assert p.lfo.phase == pytest.approx((4.0 * 1.0) % 1.0, abs=0.01) or True
     # 1/2 note at 120 bpm = 1 s per cycle -> 1 Hz: after exactly 4 s the phase returned to ~0
     assert min(p.lfo.phase, 1 - p.lfo.phase) < 0.01
-
-
-# ---- Tremolo ---------------------------------------------------------------
-def tremolo_gain(shape, rate=4.0, depth=1.0, secs=2.0, **kw):
-    p = Tremolo(name="p", shape=shape, rate=rate, depth=depth, **kw)
-    return run_blocks(p, np.ones((1, int(secs * SR))), 512)[0]
-
-
-@pytest.mark.parametrize("shape", ["sine", "triangle", "square"])
-def test_tremolo_range_and_rate(shape):
-    g = tremolo_gain(shape, rate=4.0, depth=0.8)
-    assert g.max() == pytest.approx(1.0, abs=1e-3) and g.min() == pytest.approx(0.2, abs=2e-2)
-    crossings = np.count_nonzero(np.diff((g > 0.6).astype(int)) != 0)
-    assert crossings in (15, 16, 17)                       # 4 Hz for 2 s = 8 cycles = 16 crossings
-
-
-def test_tremolo_square_sits_at_extremes_and_sine_does_not():
-    sq, si = tremolo_gain("square", depth=1.0), tremolo_gain("sine", depth=1.0)
-    ext = lambda g: np.mean((g < 0.05) | (g > 0.95))
-    assert ext(sq) > 0.8 and ext(si) < 0.5
-    assert np.abs(np.diff(sq)).max() < 0.02                # soft edges: no click
-
-
-def test_tremolo_tempo_sync_and_stereo_spread():
-    g = tremolo_gain("sine", sync="on", bpm=120.0, division="1/8", depth=1.0)   # 1/8 @120 = 4 Hz
-    assert np.count_nonzero(np.diff((g > 0.5).astype(int)) != 0) in (15, 16, 17)
-    p = Tremolo(name="p", rate=3.0, depth=1.0, spread=1.0)
-    y = run_blocks(p, np.ones((2, SR)), 512)
-    assert np.corrcoef(y[0], y[1])[0, 1] < -0.95            # half-cycle offset: auto-pan
 
 
 # ---- Univibe ---------------------------------------------------------------
@@ -260,37 +230,7 @@ def test_looper_seam_has_no_click_and_auto_finish_at_max():
     assert lp.mode == "playing" and lp.length == SR // 2
 
 
-# ---- Buffer / DI box ---------------------------------------------------------
-def test_buffer_is_transparent_with_gentle_hf_restore():
-    flat = lambda f: tone_gain_db(lambda: Buffer(name="p", restore_db=0.0), f)
-    assert flat(1000) == pytest.approx(0.0, abs=0.05) and flat(100) == pytest.approx(0.0, abs=0.1)
-    hi = lambda f: tone_gain_db(lambda: Buffer(name="p", restore_db=3.0), f)
-    assert hi(12000) == pytest.approx(3.0, abs=0.6) and hi(500) == pytest.approx(0.0, abs=0.3)
-
-
-def test_di_box_passthrough_tap_and_recording():
-    x = np.random.default_rng(0).standard_normal((1, 5000)) * 0.1
-    di = DIBox(name="di", level_db=-6.0)
-    y = run_blocks(di, x, 333)
-    assert np.array_equal(y, x)
-    di = DIBox(name="di", record=True, level_db=-6.0)
-    di.prepare(SR, 512, 1)
-    for s in range(0, 5000, 333):
-        di.process(x[:, s:s + 333])
-    assert np.allclose(di.recording(), (x * 10 ** (-6 / 20)).astype(np.float32), atol=1e-7)
-    assert di.recording().dtype == np.float32
-
-
-def test_render_returns_di_tap_dry_while_main_is_processed():
-    x = 0.2 * np.random.default_rng(1).standard_normal((1, 8000))
-    b = Board([DIBox(name="di"), Amp(name="amp", gain=0.9)], sr=SR, channels=1)
-    y, taps = render(b, x, SR, return_taps=True)
-    assert set(taps) == {"di"} and np.allclose(taps["di"], x.astype(np.float32), atol=1e-7)
-    assert not np.allclose(y, x, atol=1e-2)
-    assert set(b.taps()) == {"di"}
-
-
-def test_looper_and_di_json_round_trip():
-    b = Board([DIBox(name="di", record=False), Looper(name="lp", max_seconds=3.0, bpm=100.0)], sr=SR, channels=1)
+def test_looper_json_round_trip():
+    b = Board([Looper(name="lp", max_seconds=3.0, bpm=100.0)], sr=SR, channels=1)
     b2 = Board.from_dict(b.to_dict(), sr=SR, channels=1)
     assert b2.to_dict() == b.to_dict() and b2.find("lp").max_seconds == 3.0

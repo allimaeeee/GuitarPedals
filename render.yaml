@@ -1,0 +1,16 @@
+# Render Blueprint: deploys the render API as a web service (see api/README.md).
+services:
+  - type: web
+    name: pedalboard-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -r api/requirements.txt
+    startCommand: uvicorn api.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: MAX_SECONDS
+        value: "60"
+      - key: ALLOWED_ORIGINS
+        value: "*"          # set to your Lovable site's address once you have it

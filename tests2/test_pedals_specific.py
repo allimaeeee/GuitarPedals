@@ -2,8 +2,7 @@ import numpy as np
 import pytest
 
 from pedalboard2.dsp.ir_synth import cab_ir, reverb_ir
-from pedalboard2.pedals import (Amp, Cab, Chorus, Compressor, Delay, Distortion, EQ, Filter, Fuzz,
-                                Gain, NoiseGate, Overdrive, Reverb, Wah)
+from pedalboard2.pedals import Amp, Chorus, Delay, Distortion, Fuzz, Gain, Overdrive, Reverb
 
 from .conftest import SR, run_blocks, tone_gain_db
 
@@ -16,138 +15,6 @@ def sine(f, secs, amp=0.1):
 def test_gain_db():
     assert tone_gain_db(lambda: Gain(name="p"), 440, gain_db=6.0) == pytest.approx(6.0, abs=0.01)
     assert tone_gain_db(lambda: Gain(name="p"), 440, gain_db=-20.0) == pytest.approx(-20.0, abs=0.01)
-
-
-# ---- EQ ------------------------------------------------------------------
-@pytest.mark.parametrize("band,f,gain", [("b1", 300, 9.0), ("b2", 1000, 6.0), ("b3", 3500, -8.0),
-                                         ("ls", 100, 6.0), ("hs", 8000, -6.0)])
-def test_eq_response_at_target_frequency(band, f, gain):
-    mk = lambda: EQ(name="p", **{f"{band}_freq": float(f), f"{band}_gain": gain})
-    p = mk(); p.prepare(SR, 512, 1)
-    resp = p.response([f])[0]
-    expected = gain / 2 if band in ("ls", "hs") else gain   # shelf corner is at half the shelf gain
-    assert resp == pytest.approx(expected, abs=0.5)
-    # and measured through process() with a sine
-    meas = tone_gain_db(mk, f)
-    assert meas == pytest.approx(expected, abs=0.5)
-
-
-def test_eq_flat_by_default_and_shelf_extremes():
-    assert tone_gain_db(lambda: EQ(name="p"), 1000) == pytest.approx(0.0, abs=0.01)
-    assert tone_gain_db(lambda: EQ(name="p", ls_gain=6.0), 30) == pytest.approx(6.0, abs=0.5)
-    assert tone_gain_db(lambda: EQ(name="p", hs_gain=-6.0), 18000) == pytest.approx(-6.0, abs=0.7)
-
-
-# ---- Filter --------------------------------------------------------------
-def test_filter_lowpass_and_highpass():
-    lp = lambda: Filter(name="p", mode="lowpass", cutoff=1000.0, resonance=0.7071)
-    assert tone_gain_db(lp, 1000) == pytest.approx(-3.0, abs=0.5)
-    assert tone_gain_db(lp, 100) == pytest.approx(0.0, abs=0.3)
-    assert tone_gain_db(lp, 8000) < -30
-    hp = lambda: Filter(name="p", mode="highpass", cutoff=1000.0, resonance=0.7071)
-    assert tone_gain_db(hp, 1000) == pytest.approx(-3.0, abs=0.5)
-    assert tone_gain_db(hp, 8000) == pytest.approx(0.0, abs=0.3)
-    assert tone_gain_db(hp, 100) < -30
-
-
-def test_filter_resonance_peaks():
-    mk = lambda q: (lambda: Filter(name="p", mode="lowpass", cutoff=1000.0, resonance=q))
-    assert tone_gain_db(mk(10.0), 1000) == pytest.approx(20.0, abs=1.0)   # +20 dB at Q=10
-
-
-# ---- Wah -----------------------------------------------------------------
-def test_wah_manual_center_follows_pedal():
-    mk = lambda pos: (lambda: Wah(name="p", pedal=pos, freq_min=400.0, freq_max=2000.0, q=6.0))
-    assert tone_gain_db(mk(0.0), 400) == pytest.approx(0.0, abs=0.5)
-    assert tone_gain_db(mk(1.0), 2000) == pytest.approx(0.0, abs=0.5)
-    assert tone_gain_db(mk(0.0), 2000) < -15
-    assert tone_gain_db(mk(1.0), 400) < -15
-
-
-def test_wah_envelope_opens_with_level():
-    from .conftest import run_blocks
-    quiet, loud = 0.01, 0.4
-    def rms_out(a):
-        p = Wah(name="p", mode="envelope", freq_min=300.0, freq_max=3000.0, q=6.0, sens=8.0)
-        y = run_blocks(p, sine(2000, 0.6, a), 512)
-        return np.sqrt(np.mean(y[0, -8000:] ** 2)) / a
-    assert rms_out(loud) > 3 * rms_out(quiet)   # loud pick opens filter toward 3 kHz, quiet stays low
-
-
-def test_wah_lfo_tempo_sync_rate():
-    p = Wah(name="p", mode="lfo", sync="on", bpm=120.0, division="1/4", freq_min=300.0, freq_max=3000.0, q=8.0, depth=1.0)
-    x = sine(3000, 4.0, 0.3)   # = freq_max: the sweep reaches it once per LFO cycle
-    y = run_blocks(p, x, 512)
-    env = np.abs(y[0])
-    k = int(0.002 * SR); sm = np.convolve(env, np.ones(k) / k, "same")
-    spec = np.abs(np.fft.rfft(sm - sm.mean())); f = np.fft.rfftfreq(len(sm), 1 / SR)
-    assert f[np.argmax(spec[1:]) + 1] == pytest.approx(2.0, abs=0.1)   # 1/4 note @120 bpm = 2 Hz
-
-
-# ---- Gate ----------------------------------------------------------------
-def test_gate_attenuates_below_threshold_and_passes_above():
-    rng = np.random.default_rng(0)
-    noise = 0.002 * rng.standard_normal(SR)                 # about -54 dBFS rms
-    mk = lambda: NoiseGate(name="p", threshold_db=-40.0, range_db=-60.0, release_ms=20.0)
-    y = run_blocks(mk(), noise[None], 512)
-    assert np.sqrt(np.mean(y[0, 8000:] ** 2)) < 0.05 * np.sqrt(np.mean(noise ** 2))
-    loud = sine(220, 0.5, 0.3)
-    y = run_blocks(mk(), loud, 512)
-    assert np.allclose(y[0, 4000:], loud[0, 4000:], atol=1e-3)
-
-
-def test_gate_hysteresis_and_hold():
-    # a decaying tone passes through the hysteresis band without chatter; gate closes after hold
-    n = SR; t = np.arange(n) / SR
-    env = np.exp(-t * 6.0)
-    x = (0.5 * env * np.sin(2 * np.pi * 440 * t))[None]
-    p = NoiseGate(name="p", threshold_db=-30.0, hysteresis_db=6.0, hold_ms=100.0, release_ms=30.0, range_db=-80.0)
-    y = run_blocks(p, x, 256)
-    gain = np.abs(y[0]) / (np.abs(x[0]) + 1e-12)
-    g = gain[np.abs(x[0]) > 1e-3]
-    # opens once, closes once: count transitions of the smoothed gain across 0.5
-    open_ = np.convolve(np.abs(y[0]), np.ones(200) / 200, "same") > 0.5 * np.convolve(np.abs(x[0]), np.ones(200) / 200, "same")
-    trans = np.count_nonzero(np.diff(open_[2000:].astype(int)))
-    assert trans <= 2
-    lvl_close = 20 * np.log10(0.5 * np.exp(-6 * (np.argmax(np.convolve(np.abs(y[0]), np.ones(441)/441, "same")[2000:] < 1e-3) + 2000) / SR) + 1e-12)
-    assert lvl_close < -30 - 6 + 3   # closed only after falling below threshold - hysteresis (+hold)
-
-
-# ---- Compressor ----------------------------------------------------------
-@pytest.mark.parametrize("ratio,level_db", [(4.0, -10.0), (10.0, -12.0), (2.0, -6.0)])
-def test_compressor_gain_reduction_matches_ratio(ratio, level_db):
-    thr = -30.0
-    A = np.sqrt(2) * 10 ** (level_db / 20)                  # sine whose RMS is level_db
-    mk = lambda: Compressor(name="p", threshold_db=thr, ratio=ratio, knee_db=0.0, attack_ms=1.0,
-                            release_ms=50.0, makeup_db=0.0, detector="rms")
-    got = tone_gain_db(mk, 1000.0, amp=A, secs=1.0)
-    expected = -(level_db - thr) * (1 - 1 / ratio)
-    assert got == pytest.approx(expected, abs=0.3)
-
-
-def test_compressor_below_threshold_unity_and_makeup():
-    mk = lambda **kw: (lambda: Compressor(name="p", threshold_db=-10.0, ratio=8.0, knee_db=0.0, **kw))
-    assert tone_gain_db(mk(), 1000.0, amp=0.05) == pytest.approx(0.0, abs=0.05)
-    assert tone_gain_db(mk(makeup_db=6.0), 1000.0, amp=0.05) == pytest.approx(6.0, abs=0.05)
-
-
-def test_compressor_soft_knee_is_between_hard_curves():
-    lvl = -30.0; A = np.sqrt(2) * 10 ** (lvl / 20)             # exactly at threshold
-    hard = tone_gain_db(lambda: Compressor(name="p", threshold_db=lvl, ratio=4.0, knee_db=0.0), 1000, amp=A, secs=1.0)
-    soft = tone_gain_db(lambda: Compressor(name="p", threshold_db=lvl, ratio=4.0, knee_db=12.0), 1000, amp=A, secs=1.0)
-    assert hard == pytest.approx(0.0, abs=0.1)
-    # at the threshold the soft knee already removes (1/R - 1)*(W/2)^2/(2W) dB = -1.125 dB
-    assert soft == pytest.approx(-1.125, abs=0.2)
-
-
-def test_compressor_attack_time():
-    # step from silence to loud tone: gain reduction should take ~attack_ms to develop
-    p = Compressor(name="p", threshold_db=-30.0, ratio=20.0, knee_db=0.0, attack_ms=50.0, release_ms=200.0)
-    x = sine(1000, 0.5, 0.5)
-    y = run_blocks(p, x, 256)
-    early = np.abs(y[0, 400:900]).max() / 0.5
-    late = np.abs(y[0, -2000:]).max() / 0.5
-    assert early > 3 * late
 
 
 # ---- Overdrive / Fuzz / Distortion / Amp --------------------------------
@@ -297,7 +164,7 @@ def test_chorus_is_stereo_decorrelated_and_modulates_pitch():
     assert np.allclose(d[0], d[1]) and np.allclose(d[0], sine(440, 0.3, 0.3)[0], atol=1e-12)
 
 
-# ---- Reverb / Cab --------------------------------------------------------
+# ---- Reverb / Amp cabinet -------------------------------------------------
 def test_reverb_impulse_response_equals_synthesized_ir():
     p = Reverb(name="p", mix=1.0, decay_s=1.0, damping=0.4, predelay_ms=8.0)
     ir = reverb_ir(SR, 1.0, 0.4, 8.0, channels=2)
@@ -329,18 +196,31 @@ def test_reverb_parameter_switch_rebuilds_ir_without_click():
     assert p.get_param("decay_s") == 4.0
 
 
-def test_cab_voicings_response():
-    f = lambda v, hz: tone_gain_db(lambda: Cab(name="p", voicing=v), hz)
+def test_amp_cab_voicings_response():
+    f = lambda v, hz: tone_gain_db(lambda: Amp(name="p", gain=0.05, cab=v), hz, amp=0.02)
     for v in ("4x12", "2x12", "1x12"):
-        assert f(v, 3000) > f(v, 8000) + 10                   # steep roll-off
-        assert f(v, 3000) > f(v, 40) + 10                     # low cut
+        assert f(v, 3000) - f(v, 8000) > f("off", 3000) - f("off", 8000) + 10     # steeper roll-off than no cab
+        assert f(v, 3000) - f(v, 40) > f("off", 3000) - f("off", 40) + 10         # low cut
     assert f("4x12", 1000) != pytest.approx(f("1x12", 1000), abs=0.3)
-    assert f("direct", 1000) == pytest.approx(0.0, abs=1.5)
+    assert f("direct", 1000) == pytest.approx(f("off", 1000), abs=1.5)
 
 
-def test_cab_matches_direct_convolution_with_ir():
-    p = Cab(name="p", voicing="2x12", brightness=0.3)
-    ir = cab_ir(SR, "2x12", 2048, 0.3)
-    x = np.random.default_rng(0).standard_normal((1, 6000)) * 0.1
-    y = run_blocks(p, x, 300)
-    assert np.max(np.abs(y[0] - np.convolve(x[0], ir)[:6000])) < 1e-9
+def test_amp_cab_matches_direct_convolution_with_ir():
+    x = np.random.default_rng(0).standard_normal((1, 6000)) * 0.05
+    off = run_blocks(Amp(name="p", gain=0.4, cab="off"), x, 300)
+    on = run_blocks(Amp(name="p", gain=0.4, cab="2x12"), x, 300)
+    ir = cab_ir(SR, "2x12", 2048, 0.0)
+    assert np.max(np.abs(on[0] - np.convolve(off[0], ir)[:6000])) < 1e-9
+
+
+def test_amp_cab_switch_is_click_free():
+    x = sine(220, 1.0, 0.2)
+    p = Amp(name="p", gain=0.3, cab="4x12")
+    p.prepare(SR, 512, 1)
+    out = []
+    for s in range(0, x.shape[1], 512):
+        if s == 8 * 512:
+            p.set_param("cab", "1x12")
+        out.append(np.array(p.process(x[:, s:s + 512])))
+    y = np.concatenate(out, axis=1)[0]
+    assert np.abs(np.diff(y)).max() < 3 * np.abs(np.diff(y[:8 * 512])).max()

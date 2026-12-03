@@ -1,8 +1,9 @@
-"""Frequency responses of EQ, filter, wah and cab sim (measured through process()).
+"""Frequency responses of the amp's cabinet voicings and tone controls.
 
-Each pedal is fed a unit impulse and the FFT of its output is the magnitude
-response (valid because each pedal is linear and time-invariant at fixed
-settings).  Saves demos/out/responses.png; pass --show to open the window.
+Cabinet: the impulse response synthesised from an EQ curve (dsp/ir_synth.py), FFT'd directly.
+Tone stack: a very quiet impulse through the Amp with the cabinet off (quiet enough that the preamp's
+tanh is in its linear region), so the FFT of the output is the stack's response.
+Saves demos/out/responses.png; pass --show to open the window.
 """
 import sys
 from pathlib import Path
@@ -14,43 +15,40 @@ if "--show" not in sys.argv:
 import matplotlib.pyplot as plt
 import numpy as np
 
-from pedalboard2.pedals import Cab, EQ, Filter, Wah
+from pedalboard2.dsp.ir_synth import CAB_VOICINGS, cab_ir
+from pedalboard2.pedals import Amp
 
 SR = 44100
 OUT = Path(__file__).resolve().parent / "out"
 
 
-def response(pedal, n=16384):
-    pedal.prepare(SR, 1024, 1)
-    x = np.zeros((1, n)); x[0, 0] = 1.0
-    y = np.concatenate([np.array(pedal.process(x[:, s:s + 1024])) for s in range(0, n, 1024)], axis=1)[0]
-    H = np.fft.rfft(y)
+def amp_response(n=16384, eps=1e-4, **kw):
+    amp = Amp(name="p", cab="off", gain=0.0, master_db=0.0, sag=0.0, **kw)
+    amp.prepare(SR, 1024, 1)
+    x = np.zeros((1, n)); x[0, 0] = eps
+    y = np.concatenate([np.array(amp.process(x[:, s:s + 1024])) for s in range(0, n, 1024)], axis=1)[0]
+    H = np.fft.rfft(y) / eps
     return np.fft.rfftfreq(n, 1 / SR)[1:], 20 * np.log10(np.abs(H[1:]) + 1e-9)
 
 
 def main():
-    fig, ax = plt.subplots(2, 2, figsize=(13, 9))
-    a = ax[0, 0]
-    for label, kw in [("flat", {}), ("+6 dB @ 1k", dict(b2_gain=6.0)), ("-9 dB @ 300 Hz Q2", dict(b1_gain=-9.0, b1_q=2.0)),
-                      ("shelves +6/-6", dict(ls_gain=6.0, hs_gain=-6.0)), ("mid scoop + hi boost", dict(b2_gain=-8.0, b2_q=0.7, b3_gain=5.0, hs_gain=3.0))]:
-        f, d = response(EQ(name="p", **kw)); a.semilogx(f, d, label=label)
-    a.set_title("EQ (5-band RBJ)"); a.set_ylim(-15, 15)
-    a = ax[0, 1]
-    for mode in ("lowpass", "bandpass", "highpass", "notch"):
-        f, d = response(Filter(name="p", mode=mode, cutoff=1000.0, resonance=4.0)); a.semilogx(f, d, label=f"{mode} Q=4")
-    f, d = response(Filter(name="p", mode="lowpass", cutoff=1000.0, resonance=0.707)); a.semilogx(f, d, "--", label="lowpass Q=0.707")
-    f, d = response(Filter(name="p", mode="lowpass", cutoff=1000.0, resonance=15.0)); a.semilogx(f, d, ":", label="lowpass Q=15")
-    a.set_title("State-variable filter, fc = 1 kHz"); a.set_ylim(-60, 30)
-    a = ax[1, 0]
-    for pos in (0.0, 0.25, 0.5, 0.75, 1.0):
-        f, d = response(Wah(name="p", pedal=pos, q=5.0)); a.semilogx(f, d, label=f"pedal={pos}")
-    a.set_title("Wah (manual), 350 Hz - 2.2 kHz, Q=5"); a.set_ylim(-50, 10)
-    a = ax[1, 1]
-    for v in ("4x12", "2x12", "1x12", "direct"):
-        f, d = response(Cab(name="p", voicing=v)); a.semilogx(f, d, label=v)
-    f, d = response(Cab(name="p", voicing="4x12", brightness=0.8)); a.semilogx(f, d, "--", label="4x12 bright +0.8")
-    a.set_title("Cabinet sim (IR from EQ curve)"); a.set_ylim(-60, 15)
-    for a in ax.flat:
+    fig, ax = plt.subplots(1, 2, figsize=(13, 5))
+    a = ax[0]
+    for v in CAB_VOICINGS:
+        h = cab_ir(SR, v, 2048, 0.0)
+        H = np.fft.rfft(h, 16384)
+        a.semilogx(np.fft.rfftfreq(16384, 1 / SR)[1:], 20 * np.log10(np.abs(H[1:]) + 1e-9), label=v)
+    h = cab_ir(SR, "4x12", 2048, 0.8)
+    H = np.fft.rfft(h, 16384)
+    a.semilogx(np.fft.rfftfreq(16384, 1 / SR)[1:], 20 * np.log10(np.abs(H[1:]) + 1e-9), "--", label="4x12 bright +0.8")
+    a.set_title("Amp cabinet (IR from EQ curve)"); a.set_ylim(-60, 15)
+    a = ax[1]
+    for label, kw in [("flat (0.5)", {}), ("bass 1.0", dict(bass=1.0)), ("bass 0.0", dict(bass=0.0)),
+                      ("mid 1.0", dict(mid=1.0)), ("treble 1.0", dict(treble=1.0)), ("treble 0.0", dict(treble=0.0)),
+                      ("presence 1.0", dict(presence=1.0))]:
+        f, d = amp_response(**kw); a.semilogx(f, d, label=label)
+    a.set_title("Amp tone stack + presence (cabinet off)"); a.set_ylim(-40, 25)
+    for a in ax:
         a.set_xlim(20, 20000); a.grid(True, which="both", alpha=0.3); a.set_xlabel("Hz"); a.set_ylabel("dB"); a.legend(fontsize=8)
     fig.tight_layout()
     OUT.mkdir(exist_ok=True)

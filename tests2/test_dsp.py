@@ -9,7 +9,6 @@ from pedalboard2.dsp.envelope import follower_kernel, ms_to_coef
 from pedalboard2.dsp.fft_conv import PartitionedConvolver
 from pedalboard2.dsp.ir_synth import cab_ir, reverb_ir
 from pedalboard2.dsp.oversample import Oversampler2x
-from pedalboard2.dsp.svf import SVF
 
 SR = 44100
 
@@ -76,18 +75,6 @@ def test_biquad_time_varying_continuity():
 
 
 # ---- svf -----------------------------------------------------------------
-def test_svf_lowpass_corner_and_bandpass_peak():
-    def gain(mode, f, fc=1000.0, q=0.7071):
-        s = SVF(SR, 1); n = 20000
-        x = np.sin(2 * np.pi * f * np.arange(n) / SR)[None]; y = np.empty_like(x)
-        s.run(x, y, fc, q, mode)
-        return 20 * np.log10(np.sqrt(np.mean(y[0, n // 2:] ** 2)) / np.sqrt(np.mean(x[0, n // 2:] ** 2)))
-    assert gain("lowpass", 1000.0) == pytest.approx(-3.01, abs=0.15)
-    assert gain("lowpass", 100.0) == pytest.approx(0.0, abs=0.1)
-    assert gain("bandpass", 1000.0, q=8.0) == pytest.approx(0.0, abs=0.1)
-    assert gain("bandpass", 2000.0, q=8.0) < -10
-
-
 # ---- delay line ----------------------------------------------------------
 def test_hermite_integer_delay_exact_and_fractional_accurate():
     L = 1024; row = np.zeros(L); x = np.sin(2 * np.pi * 0.01 * np.arange(300))
