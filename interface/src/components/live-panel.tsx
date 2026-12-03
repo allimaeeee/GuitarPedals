@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Plus, Radio, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Plus, Radio, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { BackButton, Brand } from '@/components/home-screen';
@@ -19,6 +19,8 @@ export function LivePanel({ number = '05' }: { number?: string }) {
   const [error, setError] = useState('');
   const [catalogue, setCatalogue] = useState<LivePedalType[]>([]);
   const [addOpen, setAddOpen] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
+  const chosen = board ? board.pedals.filter(p => selected.includes(p.name)).map(p => p.name) : [];
   const link = useRef<LiveLink | null>(null);
   const pending = useRef(new Map<string, { value: Value; pedal: string; param: string }>());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -61,6 +63,33 @@ export function LivePanel({ number = '05' }: { number?: string }) {
     setBoard(b => b && { ...b, pedals: b.pedals.map(x => x.name === pedal ? { ...x, bypass } : x) });
     link.current?.send({ type: 'bypass', pedal, bypass });
   }
+  function toggleChosen(name: string) { setSelected(cur => cur.includes(name) ? cur.filter(n => n !== name) : [...cur, name]); }
+  function setBypassChosen(bypass: boolean) {
+    setBoard(b => b && { ...b, pedals: b.pedals.map(x => chosen.includes(x.name) ? { ...x, bypass } : x) });
+    for (const pedal of chosen) link.current?.send({ type: 'bypass', pedal, bypass });
+  }
+  async function removeChosen() {
+    setError('');
+    try {
+      let latest = board;
+      for (const pedal of chosen) latest = normalizeLiveBoard(await livePost('/live/remove', { pedal }));
+      if (latest) setBoard(latest);
+      setSelected([]);
+    } catch (e) { setError(e instanceof Error ? e.message : 'Could not remove those pedals.'); }
+  }
+  /** Moves the whole selection one place earlier (-1) or later (+1), keeping the pedals' order among themselves. */
+  async function moveChosen(dir: -1 | 1) {
+    if (!board || !chosen.length) return;
+    const next = [...board.pedals];
+    const isChosen = (name?: string) => name !== undefined && chosen.includes(name);
+    if (dir < 0) {
+      for (let i = 1; i < next.length; i++) { const a = next[i - 1], b = next[i]; if (a && b && isChosen(b.name) && !isChosen(a.name)) { next[i - 1] = b; next[i] = a; } }
+    } else {
+      for (let i = next.length - 2; i >= 0; i--) { const a = next[i], b = next[i + 1]; if (a && b && isChosen(a.name) && !isChosen(b.name)) { next[i] = b; next[i + 1] = a; } }
+    }
+    setBoard({ ...board, preset: '', pedals: next });
+    try { await livePost('/live/order', { order: next.map(x => x.name) }); } catch (e) { setError(e instanceof Error ? e.message : 'Could not reorder.'); }
+  }
   async function edit(path: string, body: unknown) {
     setError('');
     try { setBoard(normalizeLiveBoard(await livePost(path, body))); } catch (e) { setError(e instanceof Error ? e.message : 'That change failed.'); }
@@ -91,9 +120,21 @@ export function LivePanel({ number = '05' }: { number?: string }) {
     {online && board && <>
       {status && <p className="live-lcd">{status.sr} Hz · {status.block} samples ({(1000 * status.block / status.sr).toFixed(1)} ms) · load {status.mean_load_pct.toFixed(0)}% (peak {status.max_load_pct.toFixed(0)}%) · {status.over_budget} late · {status.errors} errors</p>}
       <LiveSpectrogram active={online} />
+      {board.pedals.length > 0 && <div className="select-bar" role="toolbar" aria-label="Selected pedals">
+        <label className="select-all"><input type="checkbox" checked={chosen.length === board.pedals.length} onChange={e => setSelected(e.target.checked ? board.pedals.map(p => p.name) : [])} />{chosen.length ? `${chosen.length} selected` : 'Select pedals'}</label>
+        {chosen.length > 0 && <>
+          <Button variant="outline" size="sm" onClick={() => setBypassChosen(false)}>Turn on</Button>
+          <Button variant="outline" size="sm" onClick={() => setBypassChosen(true)}>Bypass</Button>
+          <Button variant="outline" size="sm" aria-label="Move selected earlier" onClick={() => void moveChosen(-1)}><ChevronLeft />Earlier</Button>
+          <Button variant="outline" size="sm" aria-label="Move selected later" onClick={() => void moveChosen(1)}>Later<ChevronRight /></Button>
+          <Button variant="outline" size="sm" onClick={() => void removeChosen()}><Trash2 />Remove</Button>
+          <Button variant="ghost" size="sm" onClick={() => setSelected([])}>Clear</Button>
+        </>}
+        <span className="ml-auto text-[10px] text-muted-foreground">Ctrl/Cmd-click a pedal to select it too</span>
+      </div>}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-        {board.pedals.map((pedal, i) => <article key={pedal.name} className="pedal-card" data-tone={i % 4} data-bypassed={pedal.bypass}>
-          <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-bold">{pedal.type} <span className="font-mono text-[10px] font-normal text-muted-foreground">{pedal.name}</span></h3><Switch checked={!pedal.bypass} aria-label={`${pedal.name} on`} onCheckedChange={on => setBypass(pedal.name, !on)} /></div>
+        {board.pedals.map((pedal, i) => <article key={pedal.name} className="pedal-card" data-tone={i % 4} data-bypassed={pedal.bypass} data-selected={chosen.includes(pedal.name)} onClick={e => { if (e.metaKey || e.ctrlKey) toggleChosen(pedal.name); }}>
+          <div className="flex items-center justify-between gap-2"><input type="checkbox" className="pedal-check" aria-label={`Select ${pedal.name}`} checked={chosen.includes(pedal.name)} onChange={() => toggleChosen(pedal.name)} /><h3 className="mr-auto text-sm font-bold">{pedal.type} <span className="font-mono text-[10px] font-normal text-muted-foreground">{pedal.name}</span></h3><Switch checked={!pedal.bypass} aria-label={`${pedal.name} on`} onCheckedChange={on => setBypass(pedal.name, !on)} /></div>
           <div className="mt-1 flex items-center gap-1"><Button variant="ghost" size="icon" className="size-6" aria-label={`Move ${pedal.name} earlier`} disabled={i === 0} onClick={() => void move(i, i - 1)}><ChevronLeft className="size-3.5" /></Button><Button variant="ghost" size="icon" className="size-6" aria-label={`Move ${pedal.name} later`} disabled={i === board.pedals.length - 1} onClick={() => void move(i, i + 1)}><ChevronRight className="size-3.5" /></Button><Button variant="ghost" size="icon" className="ml-auto size-6" aria-label={`Remove ${pedal.name}`} onClick={() => void edit('/live/remove', { pedal: pedal.name })}><X className="size-3.5" /></Button></div>
           <div className="fader-row">{pedal.params.filter(p => !p.choices).map(p => <div className="fader" key={p.name}>
             <span className="parameter-value">{Number(Number(p.value).toFixed(2))}</span>

@@ -258,3 +258,9 @@ section[aria-label='Play live'] .pedal-card { max-width: none; }
 .spectro-tick { position: absolute; left: 4px; transform: translateY(-50%); font-family: var(--font-lcd); font-size: 14px; line-height: 1; color: oklch(0.95 0.03 350); text-shadow: 0 0 3px oklch(0.2 0.03 350); pointer-events: none; }
 .spectro-tick::after { content: ''; display: inline-block; width: 8px; border-top: 1px dotted oklch(0.95 0.03 350 / 70%); margin-left: 3px; vertical-align: middle; }
 @media (max-width: 800px) { .spectro { grid-template-columns: 1fr; } }
+
+.pedal-card[data-selected='true'] { outline: 3px solid var(--primary); outline-offset: 3px; }
+.pedal-check { width: 16px; height: 16px; accent-color: var(--pedal-ink); cursor: pointer; flex: none; }
+.select-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.select-all { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; cursor: pointer; margin-right: 4px; }
+.select-all input { width: 16px; height: 16px; accent-color: var(--primary); }

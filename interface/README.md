@@ -18,7 +18,9 @@ Prefer working locally? You need Node.js and npm — [install with nvm](https://
 
 ```sh
 git clone <this-repository-url>
-cd <repository-name>
-npm i
-npm run dev
+cd GuitarPedals/interface
+npx --yes bun@latest install   # first time (plain `npm i` fails on the dependency overrides)
+npx vite dev                   # open http://localhost:5173
 ```
+
+See the repository's top-level README for running the live server that the "Live recording" page talks to.
