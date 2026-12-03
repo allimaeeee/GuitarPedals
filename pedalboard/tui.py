@@ -14,6 +14,7 @@ Main-screen keys
   Up / Down      select a parameter           + / -   change it      r  reset it
   b              bypass the pedal             m       Single-pedal <-> Preset-board mode
   p              choose a preset (board mode) c       connection screen
+  v              show / hide two live spectrograms (input vs output, while audio is live)
   q              quit
 
 In *single-pedal* mode only the chosen effect is in the signal path.  In *board* mode a
@@ -26,6 +27,7 @@ The logic lives in ``Browser`` (no curses, unit-tested); ``run()`` only draws it
 import argparse
 import re
 import textwrap
+import time
 
 import numpy as np
 
@@ -33,6 +35,11 @@ from . import pedals  # noqa: F401  (registers every pedal class)
 from .board import Board
 from .core import REGISTRY
 from .realtime import RealtimeHost, list_presets, load_board, warmup
+from .spectro import Spectrogram, freq_label, ramp_text  # noqa: F401  (used by your TODO(YOU) code)
+
+HOP = 0.05                 # seconds per spectrogram column
+N_LEVELS = 16
+RAMP_256 = [16, 17, 53, 89, 125, 161, 197, 203, 209, 215, 221, 227, 228, 229, 230, 231]   # black -> purple -> orange -> white
 
 EFFECT_ORDER = ["Gain", "Overdrive", "Fuzz", "Distortion", "Amp", "Delay", "Chorus", "Phaser", "Univibe", "Reverb", "PitchShifter", "Octaver", "Tuner", "Looper"]
 SPECIAL_NAMES = {"EQ": "EQ", "DIBox": "DI Box"}
@@ -92,6 +99,11 @@ class Browser:
         self.focus = 0               # index into board.pedals (board mode)
         self.pidx = 0                # selected parameter
         self.dirty = False
+        self.view = "controls"       # "controls" or "spectrum" (two live spectrograms)
+        self.cell_rows = {}          # screen line -> (x, levels) so run() can colour the spectrogram cells
+        self.spec_todo = ""          # set by run() when a spectrogram TODO(YOU) piece is not written yet
+        self._last_tick = None
+        self._new_spectra()
         self.todo = ""               # message when the selected pedal's TODO(YOU) code is not written yet
         self.board = self._build()
 
@@ -240,6 +252,7 @@ class Browser:
             self.stop_audio()
             out = sd.query_devices(self.out_dev if self.out_dev is not None else sd.default.device[1], "output")
             self.sr = int(out["default_samplerate"])
+            self._new_spectra()
             self.dirty = True
             self.commit()
             self.host = RealtimeHost(self.board, self.sr, self.block, in_channel=self.in_channel,
@@ -250,6 +263,39 @@ class Browser:
             self.host = None
             self.audio_error = f"{type(e).__name__}: {e}"
             return False
+
+    # ---- spectrograms ----------------------------------------------------------------
+    def _new_spectra(self):
+        self.spec_in, self.spec_out = Spectrogram(self.sr), Spectrogram(self.sr)
+        self._last_tick = None
+
+    def toggle_view(self):
+        self.view = "spectrum" if self.view == "controls" else "controls"
+
+    def tick(self, now=None):
+        """TODO(YOU): add one spectrogram column per HOP seconds of wall-clock time while audio is live.
+
+        Steps: ``now = time.monotonic()`` if None; if self.host is None, reset self._last_tick to None and return 0;
+        the first call just records self._last_tick = now; otherwise n = int((now - self._last_tick) / HOP), capped
+        at 4 (so a stall does not freeze the screen); if n >= 1 set self._last_tick = now and, n times,
+        ``self.spec_in.push(self.host.tap_in.latest(self.spec_in.nfft))`` and the same for spec_out / tap_out.
+        Return n.  (run() calls this every loop; a NotImplementedError from here or from Spectrogram is caught
+        and shown on the screen instead of crashing.)"""
+        raise NotImplementedError("TODO(YOU): Browser.tick")
+
+    def _spectrum_lines(self, width, height):
+        """TODO(YOU): the screen for the spectrogram view -> [(style, text)] of exactly ``height`` lines, each at most
+        ``width`` characters, like main_lines.
+
+        Layout: a title line, the status line, the big pedal name, the bypass line, the selected parameter
+        (self.param_rows(width, 1)), then two panels (INPUT, OUTPUT) and two key-help lines; if there is no room for
+        both panels (fewer than 3 rows each) show a "window too small" message instead.  For each panel: a title
+        line, then ``panel`` rows of  f"{label:>4s} |" + ramp_text(levels_row, N_LEVELS)  with label from freq_label
+        at 100/300/1k/3k/10k Hz (use Spectrogram.row_freqs) -- 6 characters before the cells.
+        ALSO fill self.cell_rows = {line_index: (6, levels_row)} so run() can paint the cells in colour (it replaces
+        the characters with coloured blanks); reset it to {} at the start.
+        Starting point: main_lines above (same kinds of lines), and spectro.Spectrogram.grid / row_freqs."""
+        raise NotImplementedError("TODO(YOU): Browser._spectrum_lines")
 
     def stop_audio(self):
         if self.host is not None:
@@ -315,6 +361,17 @@ class Browser:
 
     def main_lines(self, width, height):
         """-> [(style, text)] for the main screen (header, name, description, params, strip, keys)."""
+        self.cell_rows = {}
+        if self.view == "spectrum":
+            try:
+                return self._spectrum_lines(width, height)
+            except NotImplementedError as e:        # not written yet: say so instead of crashing
+                msg = self.spec_todo or str(e) or "TODO(YOU)"
+                lines = [("title", " PEDALBOARD   view: spectrograms"[:width]), ("normal", ""),
+                         ("bad", f" NOT WRITTEN YET: {msg}"[:width]), ("dim", " press v to go back to the controls"[:width])]
+                lines += [("normal", "")] * max(height - len(lines), 0)
+                self.cell_rows = {}
+                return lines[:height]
         ped = self.current()
         pos, total = self.position
         mode = "SINGLE PEDAL" if self.mode == "pedal" else f"PRESET BOARD: {self.preset}"
@@ -336,7 +393,7 @@ class Browser:
         lines.append(("normal", ""))
         footer = [("normal", ""), ("dim", self.strip(width)),
                   ("title", " <-/->: pedal   l: list   Up/Down: param   +/-: change   r: reset   b: bypass"[:width]),
-                  ("title", " m: single/board   p: preset   c: connect   q: quit"[:width])]
+                  ("title", " m: single/board   p: preset   c: connect   v: spectrograms   q: quit"[:width])]
         if self.msg:
             footer.insert(0, ("bad", " " + self.msg[:width - 2]))
         room = height - len(lines) - len(footer)
@@ -401,7 +458,8 @@ def run(stdscr, b, start_screen):
     import curses
     curses.curs_set(0)
     stdscr.keypad(True)
-    stdscr.timeout(100)
+    stdscr.timeout(50)
+    spec_pairs = None
     styles = {"normal": curses.A_NORMAL, "dim": curses.A_DIM, "big": curses.A_BOLD, "sel": curses.A_REVERSE,
               "title": curses.A_REVERSE, "ok": curses.A_BOLD, "bad": curses.A_BOLD}
     if curses.has_colors():
@@ -412,6 +470,10 @@ def run(stdscr, b, start_screen):
             curses.init_pair(k, fg, -1)
             styles[name] = styles[name] | curses.color_pair(k)
         styles["title"] |= curses.A_REVERSE
+        if curses.COLORS >= 256 and curses.COLOR_PAIRS > 32:       # coloured spectrogram cells (else plain characters)
+            for k, code in enumerate(RAMP_256):
+                curses.init_pair(20 + k, code, code)
+            spec_pairs = [curses.color_pair(20 + k) for k in range(N_LEVELS)]
     screen = start_screen
     while True:
         h, w = stdscr.getmaxyx()
@@ -422,8 +484,20 @@ def run(stdscr, b, start_screen):
                 stdscr.addnstr(y, 0, text, w - 1, styles.get(style, curses.A_NORMAL))
             except curses.error:
                 pass
+        if spec_pairs is not None and screen == "main":          # paint the spectrogram cells in colour
+            for y, (x0, levels) in b.cell_rows.items():
+                for i, lv in enumerate(levels):
+                    try:
+                        stdscr.addch(y, x0 + i, " ", spec_pairs[int(lv)])
+                    except curses.error:
+                        pass
         stdscr.refresh()
         ch = stdscr.getch()
+        try:
+            b.tick()
+            b.spec_todo = ""
+        except NotImplementedError as e:                          # a TODO(YOU) piece: show it, do not crash
+            b.spec_todo = str(e) or "TODO(YOU)"
         if ch == -1:
             b.commit()                       # no key waiting: apply a pending pedal change
             continue
@@ -495,6 +569,8 @@ def run(stdscr, b, start_screen):
                             names.index(b.preset) if b.preset in names else 0)
             if k is not None:
                 b.load_preset(names[k])
+        elif ch == ord("v"):
+            b.toggle_view()
         elif ch == ord("c"):
             screen = "connect"
         elif ch == ord("x") and b.host is not None:

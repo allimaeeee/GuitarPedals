@@ -20,6 +20,9 @@
 | `pedals/delay.py` | `Delay` (feedback delay) | `karplus_strong.py` |
 | `pedals/chorus.py` | `Chorus` (modulated delay) | `lfo_tremolo.py`, `realtime_blocks.py` |
 | `pedals/phaser.py` | `Phaser` (all-pass stages) | `lfo_tremolo.py` |
+| `realtime.py` (spectrogram taps) | two lines in `RealtimeHost.callback` that feed `tap_in` / `tap_out` (marked `TODO(YOU)`) | `spectro.Tap` |
+| `tui.py` (spectrogram view) | `Browser.tick` and `Browser._spectrum_lines` behind the `v` key (the key, colours and loop are provided) | `spectro.py` |
+| `spectro.py` | `Spectrogram.column`, `push`, `grid`, `row_freqs`, `offline_spectrogram` (`Tap` and the helpers are provided) | `grains_stft.py`, `dft_spectrum.py` |
 | `pedals/cab.py` | `Cab` direct block convolution with a carried tail | `convolution.py` |
 
 Stubs raise `NotImplementedError("TODO(YOU): ...")`. The tests in `tests/` skip (not fail) whatever hits a stub,

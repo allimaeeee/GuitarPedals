@@ -114,12 +114,13 @@ instructions and your input/output devices, then the **pedal browser**:
 
 | Key | Action |
 |---|---|
-| **Left / Right** | previous / next pedal: cycles through all 23 effects; the big name in the middle is what you hear |
+| **Left / Right** | previous / next pedal: cycles through all 14 pedals; the big name in the middle is what you hear |
 | **l** or **Enter** | choose the pedal from a list (Up/Down, type a letter to jump, Enter to pick, Esc to cancel) |
 | Up / Down | select a parameter; **+ / -** change it (`[` / `]` = 5x steps); **r** reset it |
 | **b** | bypass the pedal |
 | **m** | switch between *single pedal* (only the chosen effect) and *preset board* (a whole chain, Left/Right move along it) |
 | **p** | choose a preset (loads its chain, board mode) |
+| **v** | show / hide two **live spectrograms**: your guitar going in (top) and the sound coming out after the pedals (bottom), on the same dB scale and colour map, newest at the right. Change a pedal or a knob and watch the output change. Needs live audio (it is blank with `--no-audio`). Make the terminal at least ~30 rows tall; a 256-colour terminal draws colour, others draw characters. |
 | **c** | back to the connect screen (change devices, restart audio) |
 | **q** | quit |
 

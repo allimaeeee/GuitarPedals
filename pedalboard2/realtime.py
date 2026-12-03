@@ -33,6 +33,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .spectro import Tap
+
 from .board import Board
 
 PRESET_DIR = Path(__file__).resolve().parent / "presets"
@@ -102,6 +104,8 @@ class RealtimeHost:
         self._old = None                           # previous board during a preset cross-fade
         self._fade_pos = self._fade_len = 0
         self.q = queue.SimpleQueue()
+        self.tap_in, self.tap_out = Tap(), Tap()    # the last ~0.4 s of what comes in / goes out (for the spectrograms)
+        self._mono = np.zeros(max(self.block * 4, 4096), dtype=np.float32)
         self.stats = Stats()
         self.last_error = None
         self.stream = None
@@ -158,6 +162,14 @@ class RealtimeHost:
             if y.shape[0] == 1 and self.out_channels > 1:
                 outdata[:, 1] = outdata[:, 0]
             np.clip(outdata, -1.0, 1.0, out=outdata)
+            self.tap_in.write(indata[:, self.in_channel])
+            if outdata.shape[1] > 1 and frames <= len(self._mono):
+                m = self._mono[:frames]
+                np.add(outdata[:, 0], outdata[:, 1], out=m)
+                m *= 0.5
+                self.tap_out.write(m)
+            else:
+                self.tap_out.write(outdata[:, 0])
         except Exception as e:
             outdata[:] = 0.0
             self.last_error = repr(e)

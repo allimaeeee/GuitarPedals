@@ -118,3 +118,26 @@ def test_stereo_input_and_cors_header():
                     headers={"Origin": "https://example.lovable.app"})
     assert r.status_code == 200 and read(r)[0].shape[1] == 2
     assert r.headers["access-control-allow-origin"] == "*"
+
+
+def test_render_with_spectrograms_returns_wav_and_two_comparable_spectrograms():
+    x = tone(2.0, f=1000.0, amp=0.3)
+    r = client.post("/render-with-spectrograms", files={"file": ("in.wav", wav_bytes(x), "audio/wav")},
+                    data={"board": json.dumps({"pedals": [{"type": "Overdrive", "name": "od", "params": {"drive": 0.9}}]}),
+                          "tail_sec": "0", "hop_seconds": "0.2"})
+    assert r.status_code == 200
+    j = r.json()
+    import base64
+    y, sr = sf.read(io.BytesIO(base64.b64decode(j["wav_base64"])), always_2d=True)
+    assert sr == SR and len(y) == len(x) and j["sample_rate"] == SR
+    sp = j["spectrograms"]
+    f = np.array(sp["freqs_hz"])
+    assert len(f) == 64 and (np.diff(f) > 0).all() and sp["db_range"] == [-100, -10]
+    o, p = np.array(sp["original"]["db"]), np.array(sp["processed"]["db"])
+    assert o.shape == p.shape == (64, len(sp["original"]["times"])) and o.shape[1] >= 9
+    mid = o.shape[1] // 2
+    assert abs(f[np.argmax(o[:, mid])] - 1000.0) < 100.0                         # the 1 kHz sine, at the right level
+    assert o[:, mid].max() == pytest.approx(20 * np.log10(0.3), abs=2.5)
+    h3 = np.argmin(abs(f - 3000.0))
+    assert p[h3, mid] > o[h3, mid] + 15                                           # overdrive adds a 3rd harmonic
+    assert client.post("/render-with-spectrograms", data={"hop_seconds": "5"}).status_code == 400

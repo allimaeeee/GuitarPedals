@@ -9,6 +9,8 @@ Endpoints
   GET  /pedals        every pedal with its parameters (name, default, min, max, unit, log, choices)
   GET  /presets       the JSON presets
   GET  /demo-audio    a dry Karplus-Strong guitar riff (WAV) to try the API without a recording
+  POST /render-with-spectrograms   same inputs, JSON back: the WAV (base64) plus original and processed
+                      spectrograms computed by the same code as the terminal interface
   POST /render        multipart: file (WAV, optional), board (JSON), events (JSON), tail_sec, block
                       -> processed WAV (16-bit), timing in the X-* response headers
 
@@ -23,6 +25,7 @@ Endpoints
    {"time": 4.0, "action": ["order", ["amp", "od"]]},
    {"time": 6.0, "action": ["bypass", "delay", true]}]
 """
+import base64
 import io
 import json
 import os
@@ -44,6 +47,7 @@ sys.path.insert(0, str(ROOT / "demos"))
 from pedalboard2 import Board, render  # noqa: E402
 from pedalboard2 import pedals as _pedals  # noqa: E402,F401  (registers every pedal class)
 from pedalboard2.core import REGISTRY  # noqa: E402
+from pedalboard2.spectro import offline_spectrogram  # noqa: E402
 
 PRESET_DIR = ROOT / "pedalboard2" / "presets"
 MAX_SECONDS = float(os.getenv("MAX_SECONDS", "60"))          # longest recording accepted
@@ -195,10 +199,8 @@ def demo_audio(bars: int = 4, bpm: float = 110.0):
 
 
 # ---- render ------------------------------------------------------------------------------------------------
-@app.post("/render")
-def render_endpoint(file: UploadFile | None = File(None), board: str = Form(None), events: str = Form(None),
-                    tail_sec: float = Form(2.0), block: int = Form(512)):
-    """Process ``file`` (or the built-in demo riff when omitted) through the board; see the module docstring."""
+def _run_render(file, board, events, tail_sec, block):
+    """Shared by both render endpoints -> (x, y, sr, duration, seconds_taken)."""
     if file is not None:
         data = file.file.read(MAX_BYTES + 1)
         if len(data) > MAX_BYTES:
@@ -225,5 +227,42 @@ def render_endpoint(file: UploadFile | None = File(None), board: str = Form(None
         took = time.perf_counter() - t0
     finally:
         SLOTS.release()
-    return _wav_response(np.asarray(y, dtype=np.float64), sr,
-                         {"X-Render-Seconds": f"{took:.2f}", "X-Audio-Seconds": f"{duration:.2f}"})
+    return x, np.asarray(y, dtype=np.float64), sr, duration, took
+
+
+@app.post("/render")
+def render_endpoint(file: UploadFile | None = File(None), board: str = Form(None), events: str = Form(None),
+                    tail_sec: float = Form(2.0), block: int = Form(512)):
+    """Process ``file`` (or the built-in demo riff when omitted) through the board; see the module docstring."""
+    x, y, sr, duration, took = _run_render(file, board, events, tail_sec, block)
+    return _wav_response(y, sr, {"X-Render-Seconds": f"{took:.2f}", "X-Audio-Seconds": f"{duration:.2f}"})
+
+
+@app.post("/render-with-spectrograms")
+def render_with_spectrograms(file: UploadFile | None = File(None), board: str = Form(None), events: str = Form(None),
+                             tail_sec: float = Form(2.0), block: int = Form(512), hop_seconds: float = Form(0.1)):
+    """Like /render, but returns JSON:
+    {"sample_rate", "channels", "duration", "render_seconds", "peak", "scaled_by", "wav_base64",
+     "spectrograms": {"db_range": [-100, -10], "freqs_hz": [64 centres, ascending],
+                      "original": {"times": [...], "db": [band][frame]}, "processed": {same}}}
+    Both spectrograms use the same scale (whole dBFS; a full-scale sine reads 0), so equal colours mean equal levels.
+    The processed one is computed from the returned WAV, so it matches what is heard."""
+    if not 0.02 <= hop_seconds <= 1.0:
+        raise HTTPException(400, "hop_seconds must be between 0.02 and 1")
+    x, y, sr, duration, took = _run_render(file, board, events, tail_sec, block)
+    peak = float(np.abs(y).max()) if y.size else 0.0
+    scaled_by = 0.9 / peak if peak > 0.99 else 1.0
+    y = y * scaled_by
+    buf = io.BytesIO()
+    sf.write(buf, np.ascontiguousarray(y.T), sr, format="WAV", subtype="PCM_16")
+    return {"sample_rate": sr, "channels": int(y.shape[0]), "duration": round(y.shape[1] / sr, 3),
+            "render_seconds": round(took, 2), "peak": round(min(peak, 99.0), 3), "scaled_by": round(scaled_by, 4),
+            "wav_base64": base64.b64encode(buf.getvalue()).decode("ascii"),
+            "spectrograms": {"db_range": [-100, -10],
+                             "freqs_hz": offline_spectrogram(x[:, :int(sr * 0.1)], sr, hop_seconds)["freqs_hz"],
+                             "original": _spec_json(x, sr, hop_seconds), "processed": _spec_json(y, sr, hop_seconds)}}
+
+
+def _spec_json(a, sr, hop):
+    d = offline_spectrogram(a, sr, hop)
+    return {"times": d["times"], "db": d["db"]}

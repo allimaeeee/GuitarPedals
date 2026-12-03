@@ -25,6 +25,7 @@ Open http://localhost:8000/docs for an interactive page that lists and tries eve
 | `GET /presets` | the five presets (`clean`, `crunch`, `swirl`, `fuzz_lead`, `ambient`) as JSON |
 | `GET /demo-audio?bars=4&bpm=110` | a dry Karplus-Strong guitar riff (WAV), to try the API with no recording |
 | `POST /render` | the processed WAV (16-bit; stereo when a pedal makes it stereo) |
+| `POST /render-with-spectrograms` | JSON: the processed WAV (base64) plus the original and processed spectrograms, computed by the same code as the terminal interface's spectrograms (see below) |
 
 `POST /render` is `multipart/form-data` with these fields (all optional; with no `file` it uses the demo riff):
 
@@ -39,6 +40,22 @@ Open http://localhost:8000/docs for an interactive page that lists and tries eve
 Response headers: `X-Render-Seconds`, `X-Audio-Seconds`, `X-Peak` (before any safety scaling), `X-Channels`, `X-Sample-Rate`.
 Errors are JSON `{"detail": "..."}` with status 400 (bad input), 413 (too long or too large) or 503 (busy).
 Measured on a MacBook Air: 19 s of audio through `crunch` renders in about 2.7 s.
+
+## Spectrograms for the web page
+
+`POST /render-with-spectrograms` takes the same fields as `/render` plus `hop_seconds` (0.02-1, default 0.1) and returns:
+
+    {"sample_rate": 44100, "channels": 2, "duration": 19.4, "render_seconds": 2.7, "peak": 0.63, "scaled_by": 1.0,
+     "wav_base64": "UklGR...",
+     "spectrograms": {"db_range": [-100, -10],
+                      "freqs_hz": [64 centre frequencies, ascending, log-spaced 60 Hz - 16 kHz],
+                      "original":  {"times": [seconds...], "db": [band][frame]},
+                      "processed": {"times": [seconds...], "db": [band][frame]}}}
+
+`db[band][frame]` is whole dBFS (a full-scale sine reads 0), on one fixed scale for both spectrograms, so equal
+colours mean equal levels. `times` are frame centres; the processed one is longer by `tail_sec`. A front end draws
+each as a heat map (x = time, y = frequency on a log axis, colour = dB between `db_range`) and plays the WAV from
+`wav_base64`. Size: about 40 KB per 10 s of audio at the default hop.
 
 ## Deploy on Render
 

@@ -11,6 +11,7 @@ itself imports this package: these are references for the pieces I am writing.
 | `realtime_blocks.py` | Assignment 8: `task1_realtime_callback`, `task2_dezipper` (decorators removed) | `core.py`-style state across blocks, linear de-zippering, fractional (interpolated) reads |
 | `lfo_tremolo.py` | `envelope.py` `osc`; Assignment 5 `tremolo_gain`; Class `pcm-06-fm` `osc` (renamed `osc_variable_rate`) | `pedals/_lfo.py`, `pedals/tremolo.py`, chorus and phaser LFOs |
 | `grains_stft.py` | Assignment 7: `hann_window`, frames, grains, overlap-add, `task5_stft`, `task6_istft` | reference for `pedals/pitch.py` and `pedals/tuner.py` |
+| `dft_spectrum.py` | Assignment 6: `task1_dft`, `task2_hann_window`; Assignment 5: `centroid` | `spectro.py` (windowed FFT -> power -> bands) |
 | `dynamics.py` | Final Composition `dynamics.py` (`_compress_gain`, `bus_compress`, `limit`) | `pedals/gate.py`, `pedals/compressor.py` |
 | `dsp_util.py` | Final Composition `dsp_util.py` (`svf_lowpass`, `polyblep_saw`, fades) | reference for `pedals/filter.py`, `pedals/wah.py` |
 | `reverb_ir.py` | Final Composition `reverb_ir.py` (`make_ir`, `reverb`) | origin of `dsp/ir_synth.py` `reverb_ir` |
