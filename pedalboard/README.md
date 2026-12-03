@@ -276,3 +276,18 @@ show rare outliers (a few ms to ~15 ms; OS scheduling / GC), which is the real-t
 * `Looper` allocates `max_seconds` of audio per channel (20 s default, ~14 MB mono at 44.1 kHz) and `set_order` deep-copies it.
 * `PitchShifter` is not transparent at 0 semitones (fixed two-tap comb); bypass it.
 * `Delay` fractional reads below 3 samples use stale neighbours (documented in `dsp/delayline.py`).
+
+## Live control server (`pedalboard/live_server.py`)
+
+A small HTTP / WebSocket door in front of `RealtimeHost.submit`, so a web page can turn the knobs while the audio
+stays on your own sound card (no network in the audio path, so latency is just the block size).
+
+    PYTHONPATH=. python -m pedalboard.live_server --list-devices
+    PYTHONPATH=. python -m pedalboard.live_server --input 1 --output 2 --block 128 --preset crunch --port 8001
+    PYTHONPATH=. python -m pedalboard.live_server --no-audio     # control surface only, to try the UI without a sound card
+
+Endpoints under `/live`: `health`, `status` (callback load), `board`, `presets`, `POST preset | param | bypass`, and a
+WebSocket `/live/ws` for smooth knob dragging.  It binds to 127.0.0.1 only (there is no login) and allows the UI's dev
+origins (`LIVE_ORIGINS` env var, comma separated, to change them).  The UI's "Play live" panel (`interface/`) uses it;
+set `VITE_LIVE_URL` if it is not on port 8001.  Tests: `tests/test_live_server.py`.
+

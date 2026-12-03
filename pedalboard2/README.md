@@ -183,6 +183,20 @@ ones (`window_ms`); at `semitones=0` the two taps form a fixed comb, so bypass i
 
 Building blocks in `pedalboard2/dsp/`: `biquad`, `delayline`, `oversample` (polyphase 2x), `envelope`, `fft_conv`, `ir_synth`, `shapers`, `modulation` (all-pass cascade, pitch shifter).
 
+## Live control server (`pedalboard2/live_server.py`)
+
+A small HTTP / WebSocket door in front of `RealtimeHost.submit`, so a web page can turn the knobs while the audio
+stays on your own sound card (no network in the audio path, so latency is just the block size).
+
+    PYTHONPATH=. python -m pedalboard2.live_server --list-devices
+    PYTHONPATH=. python -m pedalboard2.live_server --input 1 --output 2 --block 128 --preset crunch --port 8001
+    PYTHONPATH=. python -m pedalboard2.live_server --no-audio     # control surface only, to try the UI without a sound card
+
+Endpoints under `/live`: `health`, `status` (callback load), `board`, `presets`, `POST preset | param | bypass`, and a
+WebSocket `/live/ws` for smooth knob dragging.  It binds to 127.0.0.1 only (there is no login) and allows the UI's dev
+origins (`LIVE_ORIGINS` env var, comma separated, to change them).  The UI's "Play live" panel (`interface/`) uses it;
+set `VITE_LIVE_URL` if it is not on port 8001.  Tests: `tests2/test_live_server.py`.
+
 ## Web API
 
 `api/` wraps `render()` in a small FastAPI service (upload a recording, get it back processed, with parameter
