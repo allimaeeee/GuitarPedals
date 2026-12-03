@@ -264,3 +264,9 @@ section[aria-label='Play live'] .pedal-card { max-width: none; }
 .select-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
 .select-all { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; cursor: pointer; margin-right: 4px; }
 .select-all input { width: 16px; height: 16px; accent-color: var(--primary); }
+
+.pick-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; text-align: left; border: 2px solid var(--border); border-radius: 8px; background: var(--card); cursor: pointer; }
+.pick-row:hover { border-color: var(--primary); }
+.pick-row[data-picked='true'] { border-color: var(--primary); background: color-mix(in oklch, var(--primary) 12%, var(--card)); }
+.pick-box { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; border: 2px solid var(--foreground); border-radius: 4px; font-family: 'VT323', monospace; font-size: 16px; line-height: 1; background: var(--card); }
+.pick-row[data-picked='true'] .pick-box { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }

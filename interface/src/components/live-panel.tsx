@@ -20,6 +20,7 @@ export function LivePanel({ number = '05' }: { number?: string }) {
   const [catalogue, setCatalogue] = useState<LivePedalType[]>([]);
   const [addOpen, setAddOpen] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
+  const [picks, setPicks] = useState<string[]>([]);
   const chosen = board ? board.pedals.filter(p => selected.includes(p.name)).map(p => p.name) : [];
   const link = useRef<LiveLink | null>(null);
   const pending = useRef(new Map<string, { value: Value; pedal: string; param: string }>());
@@ -92,9 +93,16 @@ export function LivePanel({ number = '05' }: { number?: string }) {
   }
   async function edit(path: string, body: unknown) {
     setError('');
-    try { setBoard(normalizeLiveBoard(await livePost(path, body))); } catch (e) { setError(e instanceof Error ? e.message : 'That change failed.'); }
+    try { setBoard(normalizeLiveBoard(await livePost(path, body))); return true; } catch (e) { setError(e instanceof Error ? e.message : 'That change failed.'); return false; }
   }
-  async function addPedal(type: string) { setAddOpen(false); await edit('/live/add', { type }); }
+  function openAdd() { setPicks([]); setAddOpen(true); }
+  function togglePick(type: string) { setPicks(cur => cur.includes(type) ? cur.filter(t => t !== type) : [...cur, type]); }
+  /** Adds the ticked pedals to the end of the chain, in the order they were ticked. */
+  async function addPicked() {
+    setAddOpen(false);
+    for (const type of picks) { if (!await edit('/live/add', { type })) break; }
+    setPicks([]);
+  }
   async function move(index: number, to: number) {
     if (!board || to < 0 || to >= board.pedals.length) return;
     const next = [...board.pedals]; const [p] = next.splice(index, 1); if (!p) return; next.splice(to, 0, p);
@@ -109,7 +117,7 @@ export function LivePanel({ number = '05' }: { number?: string }) {
   return <section className="border-t border-border pb-3" aria-label="Play live">
     <div className="section-heading">
       <div className="section-label"><span className="section-number">{number}</span>Play live<span className={`ml-2 inline-flex items-center gap-1 font-mono text-[10px] font-normal ${online ? 'text-primary' : 'text-muted-foreground'}`}><Radio className="size-3" />{online ? (status?.audio ? 'LIVE · LOCAL AUDIO' : 'CONNECTED · NO AUDIO DEVICE') : 'NOT CONNECTED'}</span></div>
-      {online && <div className="flex items-center gap-3"><label className="text-[11px] text-muted-foreground" htmlFor="live-preset">Preset</label><select id="live-preset" className="control-select" value={board?.preset ?? ''} onChange={e => void choosePreset(e.target.value)}>{!presets.includes(board?.preset ?? '') && <option value="">custom</option>}{presets.map(n => <option key={n} value={n}>{n}</option>)}</select><Button variant="outline" size="sm" onClick={() => setAddOpen(true)}><Plus />Add pedal</Button></div>}
+      {online && <div className="flex items-center gap-3"><label className="text-[11px] text-muted-foreground" htmlFor="live-preset">Preset</label><select id="live-preset" className="control-select" value={board?.preset ?? ''} onChange={e => void choosePreset(e.target.value)}>{!presets.includes(board?.preset ?? '') && <option value="">custom</option>}{presets.map(n => <option key={n} value={n}>{n}</option>)}</select><Button variant="outline" size="sm" onClick={openAdd}><Plus />Add pedals</Button></div>}
     </div>
     {!online && <div className="rounded-md border border-border px-4 py-3 text-sm text-muted-foreground">
       <p>Plug your guitar into your audio interface, put on headphones, and run this on your computer:</p>
@@ -149,7 +157,10 @@ export function LivePanel({ number = '05' }: { number?: string }) {
       </div>
       {!board.pedals.length && <p className="text-sm text-muted-foreground">No pedals: your guitar goes straight through. Add one above.</p>}
     </>}
-    <Dialog open={addOpen} onOpenChange={setAddOpen}><DialogContent><DialogHeader><DialogTitle>Add a pedal</DialogTitle><DialogDescription>It goes at the end of the chain; use the arrows on a pedal to move it.</DialogDescription></DialogHeader><div className="max-h-96 space-y-2 overflow-y-auto">{catalogue.map(def => <Button key={def.type} variant="outline" className="h-auto w-full justify-start py-3 text-left" onClick={() => void addPedal(def.type)}><span><span className="block font-semibold">{def.type}</span><span className="block whitespace-normal text-[11px] font-normal text-muted-foreground">{def.summary}</span></span></Button>)}</div></DialogContent></Dialog>
+    <Dialog open={addOpen} onOpenChange={setAddOpen}><DialogContent><DialogHeader><DialogTitle>Add pedals</DialogTitle><DialogDescription>Tick one or more. They go at the end of the chain in the order you tick them; use the arrows to move them.</DialogDescription></DialogHeader>
+      <div className="max-h-96 space-y-2 overflow-y-auto">{catalogue.map(def => { const on = picks.includes(def.type); return <button key={def.type} type="button" role="checkbox" aria-checked={on} data-picked={on} className="pick-row" onClick={() => togglePick(def.type)}><span className="pick-box" aria-hidden>{on ? picks.indexOf(def.type) + 1 : ''}</span><span><span className="block font-semibold">{def.type}</span><span className="block whitespace-normal text-[11px] font-normal text-muted-foreground">{def.summary}</span></span></button>; })}</div>
+      <div className="flex items-center justify-end gap-2"><Button variant="ghost" onClick={() => setPicks([])} disabled={!picks.length}>Clear</Button><Button onClick={() => void addPicked()} disabled={!picks.length}>{picks.length ? `Add ${picks.length} pedal${picks.length > 1 ? 's' : ''}` : 'Add'}</Button></div>
+    </DialogContent></Dialog>
   </section>;
 }
 
