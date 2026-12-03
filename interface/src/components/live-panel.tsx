@@ -1,18 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
-import { Radio } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Plus, Radio, X } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { BackButton, Brand } from '@/components/home-screen';
+import { LiveSpectrogram } from '@/components/live-spectrogram';
 import { Switch } from '@/components/ui/switch';
 import { sliderToValue, valueToSlider, type Value } from '@/lib/pedalboard';
-import { LIVE_URL, LiveLink, liveGet, livePost, normalizeLiveBoard, type LiveBoard, type LiveParam, type LiveStatus } from '@/lib/live';
+import { LIVE_URL, LiveLink, liveGet, livePost, normalizeCatalogue, normalizeLiveBoard, type LiveBoard, type LivePedalType, type LiveParam, type LiveStatus } from '@/lib/live';
 
 const SEND_EVERY_MS = 25;
 
 /** Play live: knobs for the pedals running on this computer's sound card (python -m pedalboard2.live_server). */
-export function LivePanel() {
+export function LivePanel({ number = '05' }: { number?: string }) {
   const [online, setOnline] = useState(false);
   const [board, setBoard] = useState<LiveBoard | null>(null);
   const [presets, setPresets] = useState<string[]>([]);
   const [status, setStatus] = useState<LiveStatus | null>(null);
   const [error, setError] = useState('');
+  const [catalogue, setCatalogue] = useState<LivePedalType[]>([]);
+  const [addOpen, setAddOpen] = useState(false);
   const link = useRef<LiveLink | null>(null);
   const pending = useRef(new Map<string, { value: Value; pedal: string; param: string }>());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -28,9 +34,9 @@ export function LivePanel() {
         await liveGet('/live/health');
         if (stopped) return;
         if (!loaded) {
-          const [b, p] = await Promise.all([liveGet('/live/board'), liveGet<{ presets: string[] }>('/live/presets')]);
+          const [b, p, c] = await Promise.all([liveGet('/live/board'), liveGet<{ presets: string[] }>('/live/presets'), liveGet('/live/pedals', 8000)]);
           if (stopped) return;
-          setBoard(normalizeLiveBoard(b)); setPresets(p.presets); loaded = true; l.open();
+          setBoard(normalizeLiveBoard(b)); setPresets(p.presets); setCatalogue(normalizeCatalogue(c)); loaded = true; l.open();
         }
         setStatus(await liveGet<LiveStatus>('/live/status'));
         setOnline(true);
@@ -55,6 +61,17 @@ export function LivePanel() {
     setBoard(b => b && { ...b, pedals: b.pedals.map(x => x.name === pedal ? { ...x, bypass } : x) });
     link.current?.send({ type: 'bypass', pedal, bypass });
   }
+  async function edit(path: string, body: unknown) {
+    setError('');
+    try { setBoard(normalizeLiveBoard(await livePost(path, body))); } catch (e) { setError(e instanceof Error ? e.message : 'That change failed.'); }
+  }
+  async function addPedal(type: string) { setAddOpen(false); await edit('/live/add', { type }); }
+  async function move(index: number, to: number) {
+    if (!board || to < 0 || to >= board.pedals.length) return;
+    const next = [...board.pedals]; const [p] = next.splice(index, 1); if (!p) return; next.splice(to, 0, p);
+    setBoard({ ...board, preset: '', pedals: next });
+    try { await livePost('/live/order', { order: next.map(x => x.name) }); } catch (e) { setError(e instanceof Error ? e.message : 'Could not reorder.'); }
+  }
   async function choosePreset(name: string) {
     setError('');
     try { setBoard(normalizeLiveBoard(await livePost('/live/preset', { name }))); } catch (e) { setError(e instanceof Error ? e.message : 'Could not load that preset.'); }
@@ -62,8 +79,8 @@ export function LivePanel() {
 
   return <section className="border-t border-border pb-3" aria-label="Play live">
     <div className="section-heading">
-      <div className="section-label"><span className="section-number">05</span>Play live<span className={`ml-2 inline-flex items-center gap-1 font-mono text-[10px] font-normal ${online ? 'text-primary' : 'text-muted-foreground'}`}><Radio className="size-3" />{online ? (status?.audio ? 'LIVE · LOCAL AUDIO' : 'CONNECTED · NO AUDIO DEVICE') : 'NOT CONNECTED'}</span></div>
-      {online && <div className="flex items-center gap-3"><label className="text-[11px] text-muted-foreground" htmlFor="live-preset">Preset</label><select id="live-preset" className="control-select" value={board?.preset ?? ''} onChange={e => void choosePreset(e.target.value)}>{!presets.includes(board?.preset ?? '') && <option value="">custom</option>}{presets.map(n => <option key={n} value={n}>{n}</option>)}</select></div>}
+      <div className="section-label"><span className="section-number">{number}</span>Play live<span className={`ml-2 inline-flex items-center gap-1 font-mono text-[10px] font-normal ${online ? 'text-primary' : 'text-muted-foreground'}`}><Radio className="size-3" />{online ? (status?.audio ? 'LIVE · LOCAL AUDIO' : 'CONNECTED · NO AUDIO DEVICE') : 'NOT CONNECTED'}</span></div>
+      {online && <div className="flex items-center gap-3"><label className="text-[11px] text-muted-foreground" htmlFor="live-preset">Preset</label><select id="live-preset" className="control-select" value={board?.preset ?? ''} onChange={e => void choosePreset(e.target.value)}>{!presets.includes(board?.preset ?? '') && <option value="">custom</option>}{presets.map(n => <option key={n} value={n}>{n}</option>)}</select><Button variant="outline" size="sm" onClick={() => setAddOpen(true)}><Plus />Add pedal</Button></div>}
     </div>
     {!online && <div className="rounded-md border border-border px-4 py-3 text-sm text-muted-foreground">
       <p>Plug your guitar into your audio interface, put on headphones, and run this on your computer:</p>
@@ -72,18 +89,33 @@ export function LivePanel() {
     </div>}
     {error && <div role="alert" className="mt-3 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive">{error}</div>}
     {online && board && <>
-      {status && <p className="mb-3 font-mono text-[10px] text-muted-foreground">{status.sr} Hz · {status.block} samples ({(1000 * status.block / status.sr).toFixed(1)} ms) · load {status.mean_load_pct.toFixed(0)}% (peak {status.max_load_pct.toFixed(0)}%) · {status.over_budget} late · {status.errors} errors</p>}
+      {status && <p className="live-lcd">{status.sr} Hz · {status.block} samples ({(1000 * status.block / status.sr).toFixed(1)} ms) · load {status.mean_load_pct.toFixed(0)}% (peak {status.max_load_pct.toFixed(0)}%) · {status.over_budget} late · {status.errors} errors</p>}
+      <LiveSpectrogram active={online} />
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
         {board.pedals.map((pedal, i) => <article key={pedal.name} className="pedal-card" data-tone={i % 4} data-bypassed={pedal.bypass}>
           <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-bold">{pedal.type} <span className="font-mono text-[10px] font-normal text-muted-foreground">{pedal.name}</span></h3><Switch checked={!pedal.bypass} aria-label={`${pedal.name} on`} onCheckedChange={on => setBypass(pedal.name, !on)} /></div>
-          {pedal.params.map(p => <div className="parameter" key={p.name}>
-            <div className="parameter-label"><label htmlFor={`live-${pedal.name}-${p.name}`}>{p.name.replace(/_/g, ' ')}</label><span className="parameter-value">{typeof p.value === 'number' ? Number(p.value.toFixed(3)) : String(p.value)} {p.unit}</span></div>
-            {p.choices
-              ? <select id={`live-${pedal.name}-${p.name}`} className="control-select" value={p.choices.findIndex(c => c === p.value)} onChange={e => { const next = p.choices?.[Number(e.target.value)]; if (next !== undefined) setParam(pedal.name, p, next); }}>{p.choices.map((c, k) => <option key={k} value={k}>{String(c)}</option>)}</select>
-              : <input id={`live-${pedal.name}-${p.name}`} className="parameter-range" type="range" min={0} max={1000} step={1} value={valueToSlider(Number(p.value), p)} onChange={e => setParam(pedal.name, p, sliderToValue(Number(e.target.value), p))} />}
-          </div>)}
+          <div className="mt-1 flex items-center gap-1"><Button variant="ghost" size="icon" className="size-6" aria-label={`Move ${pedal.name} earlier`} disabled={i === 0} onClick={() => void move(i, i - 1)}><ChevronLeft className="size-3.5" /></Button><Button variant="ghost" size="icon" className="size-6" aria-label={`Move ${pedal.name} later`} disabled={i === board.pedals.length - 1} onClick={() => void move(i, i + 1)}><ChevronRight className="size-3.5" /></Button><Button variant="ghost" size="icon" className="ml-auto size-6" aria-label={`Remove ${pedal.name}`} onClick={() => void edit('/live/remove', { pedal: pedal.name })}><X className="size-3.5" /></Button></div>
+          <div className="fader-row">{pedal.params.filter(p => !p.choices).map(p => <div className="fader" key={p.name}>
+            <span className="parameter-value">{Number(Number(p.value).toFixed(2))}</span>
+            <input id={`live-${pedal.name}-${p.name}`} aria-label={`${pedal.name} ${p.name}`} type="range" min={0} max={1000} step={1} value={valueToSlider(Number(p.value), p)} onChange={e => setParam(pedal.name, p, sliderToValue(Number(e.target.value), p))} />
+            <label className="fader-name" htmlFor={`live-${pedal.name}-${p.name}`} title={p.unit ? `${p.name} (${p.unit})` : p.name}>{p.name.replace(/_/g, ' ')}</label>
+          </div>)}</div>
+          {pedal.params.some(p => p.choices) && <div className="choice-row">{pedal.params.filter(p => p.choices).map(p => <div key={p.name}>
+            <label className="fader-name" htmlFor={`live-${pedal.name}-${p.name}`}>{p.name.replace(/_/g, ' ')}</label>
+            <select id={`live-${pedal.name}-${p.name}`} className="control-select" value={p.choices?.findIndex(c => c === p.value) ?? 0} onChange={e => { const next = p.choices?.[Number(e.target.value)]; if (next !== undefined) setParam(pedal.name, p, next); }}>{p.choices?.map((c, k) => <option key={k} value={k}>{String(c)}</option>)}</select>
+          </div>)}</div>}
         </article>)}
       </div>
+      {!board.pedals.length && <p className="text-sm text-muted-foreground">No pedals: your guitar goes straight through. Add one above.</p>}
     </>}
+    <Dialog open={addOpen} onOpenChange={setAddOpen}><DialogContent><DialogHeader><DialogTitle>Add a pedal</DialogTitle><DialogDescription>It goes at the end of the chain; use the arrows on a pedal to move it.</DialogDescription></DialogHeader><div className="max-h-96 space-y-2 overflow-y-auto">{catalogue.map(def => <Button key={def.type} variant="outline" className="h-auto w-full justify-start py-3 text-left" onClick={() => void addPedal(def.type)}><span><span className="block font-semibold">{def.type}</span><span className="block whitespace-normal text-[11px] font-normal text-muted-foreground">{def.summary}</span></span></Button>)}</div></DialogContent></Dialog>
   </section>;
+}
+
+/** The whole "Live recording" page. */
+export function LiveScreen({ onHome }: { onHome: () => void }) {
+  return <main className="workspace">
+    <header className="app-header"><Brand subtitle="Live recording" /><BackButton onClick={onHome} /></header>
+    <LivePanel number="01" />
+  </main>;
 }

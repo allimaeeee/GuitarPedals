@@ -122,3 +122,83 @@ def test_events_reach_the_audio_callback(client):
         assert ctl.board.find(name).params["drive"].value == 0.4
     finally:
         host.stream = None
+
+
+def names(c):
+    return [p["name"] for p in c.get("/live/board").json()["pedals"]]
+
+
+def test_catalogue_lists_every_pedal(client):
+    types = {p["type"] for p in client.get("/live/pedals").json()["pedals"]}
+    assert {"Gain", "Overdrive", "Fuzz", "Distortion", "Amp", "Delay", "Chorus", "Phaser", "Univibe", "Reverb",
+            "PitchShifter", "Octaver", "Tuner", "Looper"} <= types
+    assert "Parallel" not in types
+
+
+def test_every_pedal_can_be_added(client):
+    for t in [p["type"] for p in client.get("/live/pedals").json()["pedals"]]:
+        r = client.post("/live/add", json={"type": t})
+        assert r.status_code == 200, (t, r.text)
+        assert r.json()["pedals"][-1]["type"] == t
+    assert len(set(names(client))) == len(names(client))            # names stay unique
+
+
+def test_add_at_index_and_unique_names(client):
+    before = names(client)
+    client.post("/live/add", json={"type": "Reverb", "index": 0})
+    client.post("/live/add", json={"type": "Reverb", "index": 0})
+    after = client.get("/live/board").json()
+    assert [p["type"] for p in after["pedals"][:2]] == ["Reverb", "Reverb"]
+    assert after["pedals"][0]["name"] != after["pedals"][1]["name"]
+    assert after["preset"] == "" and len(after["pedals"]) == len(before) + 2
+
+
+def test_add_keeps_existing_settings(client):
+    name = next(p["name"] for p in client.get("/live/board").json()["pedals"] if p["type"] == "Overdrive")
+    client.post("/live/param", json={"pedal": name, "param": "drive", "value": 0.31})
+    client.post("/live/add", json={"type": "Chorus"})
+    assert value(client, name, "drive") == 0.31
+
+
+def test_remove_and_order(client):
+    n = names(client)
+    r = client.post("/live/remove", json={"pedal": n[0]})
+    assert r.status_code == 200 and names(client) == n[1:]
+    assert client.post("/live/remove", json={"pedal": "nope"}).status_code == 404
+    rev = list(reversed(names(client)))
+    assert client.post("/live/order", json={"order": rev}).status_code == 200
+    assert names(client) == rev
+    assert client.post("/live/order", json={"order": ["x"]}).status_code == 422
+    assert client.post("/live/add", json={"type": "Nope"}).status_code == 404
+
+
+def test_add_while_streaming_goes_through_the_callback(client):
+    import numpy as np
+    ctl = client.app.state.control
+    host = ctl.host
+    host.stream = object()
+    try:
+        client.post("/live/add", json={"type": "Delay"})
+        assert host.board is not ctl.board                      # queued, not swapped yet
+        host.callback(np.zeros((BLOCK, 1), np.float32), np.zeros((BLOCK, 2), np.float32), BLOCK, None, None)
+        assert host.board is ctl.board
+    finally:
+        host.stream = None
+
+
+def test_spectrum_stream(client):
+    import numpy as np
+    host = client.app.state.control.host
+    t = np.arange(host.sr) / host.sr
+    host.tap_in.write((0.5 * np.sin(2 * np.pi * 1000 * t)).astype(np.float32))      # a loud 1 kHz tone in, silence out
+    with client.websocket_connect("/live/spectrum") as ws:
+        info = ws.receive_json()
+        assert info["type"] == "info" and info["bands"] == len(info["freqs"]) == 64
+        assert info["freqs"] == sorted(info["freqs"]) and info["floor_db"] < info["ceil_db"]
+        frame = ws.receive_json()
+        assert frame["type"] == "frame" and len(frame["in"]) == len(frame["out"]) == 64
+        peak = int(np.argmax(frame["in"]))
+        assert abs(info["freqs"][peak] - 1000) < 150
+        assert frame["in"][peak] == pytest.approx(20 * np.log10(0.5), abs=1.5)      # a sine of amplitude A reads A in dBFS
+        assert max(frame["out"]) < info["floor_db"]                                 # nothing came out
+        assert ws.receive_json()["type"] == "frame"                                 # and it keeps streaming

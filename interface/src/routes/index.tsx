@@ -5,7 +5,8 @@ import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { AudioDeck } from '@/components/audio-deck';
-import { LivePanel } from '@/components/live-panel';
+import { BackButton, Brand, HomeScreen, type Mode } from '@/components/home-screen';
+import { LiveScreen } from '@/components/live-panel';
 import { API_URL, apiResponse, boardForRender, formatTime, normalizeBoard, normalizePedals, record, renderForm, sliderToValue, uniqueName, validateChanges, validateSource, valueToSlider, type Change, type Parameter, type Pedal, type PedalDefinition, type Presets, type Value } from '@/lib/pedalboard';
 
 export const Route = createFileRoute('/')({
@@ -55,6 +56,7 @@ function Pedalboard() {
   const [audible, setAudible] = useState<'original' | 'processed'>('processed');
   const [saved, setSaved] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
+  const [mode, setMode] = useState<Mode>('home');
   const sourceAudio = useRef<HTMLAudioElement>(null);
   const originalAudio = useRef<HTMLAudioElement>(null);
   const processedAudio = useRef<HTMLAudioElement>(null);
@@ -230,10 +232,13 @@ function Pedalboard() {
     setAudible(next);
   }
 
+  if (mode === 'home') return <HomeScreen onChoose={setMode} />;
+  if (mode === 'live') return <LiveScreen onHome={() => setMode('home')} />;
+
   return <main className="workspace">
     <header className="app-header">
-      <div className="flex items-center gap-3.5"><div className="brand-mark"><SlidersHorizontal className="size-5" /></div><h1 className="text-[27px] font-extrabold">Pedalboard<span className="text-primary">.</span></h1><span className="ml-3 hidden border-l border-border pl-5 font-mono text-[10px] uppercase text-muted-foreground md:block">Guitar effects studio</span></div>
-      <div className="flex items-center gap-3"><span className={`status-dot ${status}`} /><span aria-live="polite" className="max-w-64 text-[11px] text-muted-foreground">{status === 'online' ? 'Server connected' : status === 'waking' ? 'Waking the server (about 30–60 s on the free plan)...' : 'Connecting to server...'}</span></div>
+      <Brand />
+      <div className="flex items-center gap-3"><BackButton onClick={() => setMode('home')} /><span className={`status-dot ${status}`} /><span aria-live="polite" className="max-w-64 text-[11px] text-muted-foreground">{status === 'online' ? 'Server connected' : status === 'waking' ? 'Waking the server (about 30–60 s on the free plan)...' : 'Connecting to server...'}</span></div>
     </header>
 
     <div className="section-heading"><div className="section-label"><span className="section-number">01</span>Source audio</div><span className="font-mono text-[10px] text-muted-foreground">WAV / FLAC / OGG · MAX 60 SEC</span></div>
@@ -274,7 +279,6 @@ function Pedalboard() {
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2"><AudioDeck label="Original" url={result?.originalUrl ?? source?.url ?? null} audioRef={originalAudio} subtitle={result?.sourceName ?? source?.name ?? 'Your unprocessed recording'} muted={sync && audible !== 'original'} onPlay={() => syncPlay('original')} onPause={syncPause} onSeek={syncSeek} onError={() => setError('The original audio could not be played.')} /><AudioDeck label="Processed" url={result?.url ?? null} audioRef={processedAudio} subtitle={result ? 'Your rendered pedal chain' : 'Waiting for your first render'} muted={sync && audible !== 'processed'} onPlay={() => syncPlay('processed')} onPause={syncPause} onSeek={syncSeek} onError={() => setError('The processed audio could not be played.')} /></div>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-2">{sync && <><span className="mr-1 font-mono text-[10px] text-muted-foreground">LISTEN TO</span><Button variant={audible === 'original' ? 'secondary' : 'ghost'} size="sm" aria-pressed={audible === 'original'} onClick={() => changeAudible('original')}>A · Original</Button><Button variant={audible === 'processed' ? 'secondary' : 'ghost'} size="sm" aria-pressed={audible === 'processed'} onClick={() => changeAudible('processed')}>B · Processed</Button></>}</div>{result && <Button asChild variant="link" size="sm"><a href={result.url} download="pedalboard-processed.wav"><ArrowDownToLine />Download WAV</a></Button>}</div>
     </section>
-    <LivePanel />
     <footer className="mt-4 flex items-center justify-between border-t border-border pt-4 font-mono text-[9px] text-muted-foreground"><span className="flex items-center gap-2"><Cable className="size-3" />SIGNAL IN. SOMETHING NEW OUT.</span><span>OFFLINE RENDERING · WAV OUTPUT</span></footer>
 
     <Dialog open={addOpen} onOpenChange={setAddOpen}><DialogContent><DialogHeader><DialogTitle>Add a pedal</DialogTitle><DialogDescription>Pedal library</DialogDescription></DialogHeader><div className="max-h-96 space-y-2 overflow-y-auto">{definitions.map(def => <Button key={def.type} variant="outline" className="h-auto w-full justify-between whitespace-normal py-3 text-left" onClick={() => addPedal(def.type)}><span><span className="block font-semibold">{def.type}</span><span className="mt-1 block text-xs font-normal text-muted-foreground">{def.summary}</span></span><Plus /></Button>)}</div></DialogContent></Dialog>

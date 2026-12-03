@@ -13,6 +13,12 @@ export type LiveCommand = { type: 'param'; pedal: string; param: string; value: 
 const num = (v: unknown, fallback = 0) => typeof v === 'number' && Number.isFinite(v) ? v : fallback;
 const val = (v: unknown): Value => typeof v === 'number' || typeof v === 'boolean' || typeof v === 'string' ? v : 0;
 
+function normalizeLiveParam(rp: unknown): LiveParam {
+  const q = record(rp);
+  const choices = Array.isArray(q['choices']) ? q['choices'].map(val) : undefined;
+  return { name: String(q['name']), value: val(q['value']), default: val(q['default']), min: num(q['min']), max: num(q['max'], 1), unit: String(q['unit'] ?? ''), log: q['log'] === true, ...(choices ? { choices } : {}) };
+}
+
 export function normalizeLiveBoard(data: unknown): LiveBoard {
   const root = record(data);
   const list = Array.isArray(root['pedals']) ? root['pedals'] : [];
@@ -21,16 +27,19 @@ export function normalizeLiveBoard(data: unknown): LiveBoard {
     pedals: list.map(raw => {
       const p = record(raw);
       const params = Array.isArray(p['params']) ? p['params'] : [];
-      return {
-        name: String(p['name']), type: String(p['type']), bypass: p['bypass'] === true,
-        params: params.map((rp): LiveParam => {
-          const q = record(rp);
-          const choices = Array.isArray(q['choices']) ? q['choices'].map(val) : undefined;
-          return { name: String(q['name']), value: val(q['value']), default: val(q['default']), min: num(q['min']), max: num(q['max'], 1), unit: String(q['unit'] ?? ''), log: q['log'] === true, ...(choices ? { choices } : {}) };
-        }),
-      };
+      return { name: String(p['name']), type: String(p['type']), bypass: p['bypass'] === true, params: params.map(normalizeLiveParam) };
     }),
   };
+}
+
+export type LivePedalType = { type: string; summary: string; params: LiveParam[] };
+/** Every pedal that can be added (GET /live/pedals). */
+export function normalizeCatalogue(data: unknown): LivePedalType[] {
+  const list = record(data)['pedals'];
+  return (Array.isArray(list) ? list : []).map(raw => {
+    const p = record(raw);
+    return { type: String(p['type']), summary: String(p['summary'] ?? ''), params: (Array.isArray(p['params']) ? p['params'] : []).map(normalizeLiveParam) };
+  });
 }
 
 export function commandRequest(c: LiveCommand): { path: string; body: Record<string, unknown> } {

@@ -192,8 +192,10 @@ stays on your own sound card (no network in the audio path, so latency is just t
     PYTHONPATH=. python -m pedalboard2.live_server --input 1 --output 2 --block 128 --preset crunch --port 8001
     PYTHONPATH=. python -m pedalboard2.live_server --no-audio     # control surface only, to try the UI without a sound card
 
-Endpoints under `/live`: `health`, `status` (callback load), `board`, `presets`, `POST preset | param | bypass`, and a
-WebSocket `/live/ws` for smooth knob dragging.  It binds to 127.0.0.1 only (there is no login) and allows the UI's dev
+Endpoints under `/live`: `health`, `status` (callback load), `board`, `presets`, `pedals` (everything you can add), `POST preset | param | bypass | add | remove | order`, a
+WebSocket `/live/ws` for smooth knob dragging, and a WebSocket `/live/spectrum` that streams the input and output
+spectrum (20 frames a second) for the page's two live spectrograms.  WebSockets need `pip install websockets`
+(`uvicorn[standard]` in `api/requirements.txt` includes it); the server warns at startup if it is missing.  It binds to 127.0.0.1 only (there is no login) and allows the UI's dev
 origins (`LIVE_ORIGINS` env var, comma separated, to change them).  The UI's "Play live" panel (`interface/`) uses it;
 set `VITE_LIVE_URL` if it is not on port 8001.  Tests: `tests2/test_live_server.py`.
 

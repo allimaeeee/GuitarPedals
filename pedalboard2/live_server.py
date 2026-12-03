@@ -19,13 +19,25 @@ Endpoints (all under /live, JSON)
   POST /live/preset           {"name": "crunch"}                          build, warm up, cross-fade in (30 ms)
   POST /live/param            {"pedal": "od", "param": "drive", "value": 0.7}
   POST /live/bypass           {"pedal": "delay", "bypass": true}
+  GET  /live/pedals           every pedal you can add (type, summary, parameters with min/max/unit/log/choices)
+  POST /live/add              {"type": "Reverb", "index": 2}  (index optional: default end)  -> new board
+  POST /live/remove           {"pedal": "delay"}                                                -> new board
+  POST /live/order            {"order": ["amp", "od"]}        a permutation of the current pedal names
   WS   /live/ws               the same two commands as JSON messages, for dragging a knob smoothly:
                               {"type": "param", "pedal": ..., "param": ..., "value": ...} / {"type": "bypass", ...}
                               each is answered {"ok": true} or {"ok": false, "error": "..."}
+  WS   /live/spectrum         20 times a second: {"type": "frame", "in": [64 dB], "out": [64 dB]}, the band levels of the
+                              guitar going in and of what comes out, after one {"type": "info", "freqs": [Hz of each band,
+                              low to high], "floor_db", "ceil_db", "interval_ms"}.  Same maths and dB scale as the
+                              terminal spectrograms (spectro.py).  If the spectrum code is not written yet:
+                              {"type": "error", "error": "..."} and the socket closes.
 
+Adding / removing rebuilds the board from its current settings (delay and reverb tails restart) and cross-fades it
+in like a preset swap; reordering uses the board's own click-free re-order.
 Values are checked against the pedal's own range (numbers are clamped, choices must be one of ``choices``).
 """
 import argparse
+import asyncio
 import os
 import sys
 import threading
@@ -36,9 +48,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from . import pedals as _pedals  # noqa: F401  (registers every pedal class)
-from .board import Parallel
+from .board import Board, Parallel
+from .core import REGISTRY
 from .realtime import RealtimeHost, list_devices, list_presets, load_board, warmup
+from .spectro import Spectrogram
 
+SPECTRUM_INTERVAL_S = 0.05
 DEFAULT_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://localhost:8080"
 
 
@@ -79,6 +94,40 @@ class PresetIn(BaseModel):
     name: str
 
 
+class AddIn(BaseModel):
+    type: str
+    index: int | None = None
+
+
+class RemoveIn(BaseModel):
+    pedal: str
+
+
+class OrderIn(BaseModel):
+    order: list[str]
+
+
+def pedal_catalogue():
+    """Every pedal type that can be added, with its parameters (the live board's own Param objects at their defaults)."""
+    out = []
+    for name, cls in sorted(REGISTRY.items()):
+        if name == "Parallel":
+            continue
+        try:
+            p = cls(name="p")
+        except Exception:                      # a stub that is not written yet
+            continue
+        doc = (sys.modules[cls.__module__].__doc__ or "").strip().splitlines()
+        out.append({"type": name, "summary": doc[0] if doc else name,
+                    "params": [_param_dict(q) for q in p.params.values()]})
+    return out
+
+
+def _all_names(board):
+    from .board import _walk
+    return [p.name for p in _walk(board.pedals)]
+
+
 class LiveControl:
     """Validates browser commands and hands them to the host.  ``board`` is the board the page is looking at."""
 
@@ -117,17 +166,51 @@ class LiveControl:
         self._pedal(pedal)
         self._send(("bypass", pedal, bool(flag)))
 
+    def _install(self, new, preset):
+        """Warm up ``new`` and swap it in (cross-faded by the callback).  Caller holds the lock."""
+        warmup(new, self.host.block)
+        if self.audio:
+            self.host.submit(("board", new))
+        else:
+            self.host.board = new
+        self.board, self.preset = new, preset
+
     def load_preset(self, name):
         if name not in list_presets():
             raise KeyError(f"no preset {name!r}; presets: {list_presets()}")
         with self.lock:
-            new = load_board(name, self.host.sr, self.host.block)
-            warmup(new, self.host.block)
-            if self.audio:
-                self.host.submit(("board", new))   # cross-faded in by the callback
-            else:
-                self.host.board = new
-            self.board, self.preset = new, name
+            self._install(load_board(name, self.host.sr, self.host.block), name)
+
+    def _rebuild(self, d):
+        with self.lock:
+            self._install(Board.from_dict(d, sr=self.host.sr, max_block=self.host.block, channels=1), "")
+
+    def add_pedal(self, type_, index=None):
+        if type_ == "Parallel" or type_ not in REGISTRY:
+            raise KeyError(f"no pedal type {type_!r}; types: {[t['type'] for t in pedal_catalogue()]}")
+        names = set(_all_names(self.board))
+        base, name, k = type_.lower(), type_.lower(), 2
+        while name in names:
+            name, k = f"{base}{k}", k + 1
+        d = self.board.to_dict()
+        i = len(d["pedals"]) if index is None else max(0, min(int(index), len(d["pedals"])))
+        d["pedals"].insert(i, {"type": type_, "name": name})
+        self._rebuild(d)
+        return name
+
+    def remove_pedal(self, name):
+        self._pedal(name)
+        d = self.board.to_dict()
+        keep = [p for p in d["pedals"] if p["name"] != name]
+        if len(keep) == len(d["pedals"]):
+            raise ValueError(f"{name!r} is inside a Parallel block; only top-level pedals can be removed")
+        d["pedals"] = keep
+        self._rebuild(d)
+
+    def set_order(self, order):
+        if sorted(order) != sorted(self.board.names):
+            raise ValueError(f"order must be a permutation of {self.board.names}")
+        self._send(("order", list(order)))
 
     def board_json(self):
         return {"preset": self.preset, "pedals": [_pedal_dict(p) for p in self.board.pedals]}
@@ -139,6 +222,16 @@ class LiveControl:
                 "callbacks": s.callbacks, "mean_load_pct": 100 * s.total / n / h.budget,
                 "max_load_pct": 100 * s.max_load, "over_budget": s.over_budget, "xruns": s.xruns,
                 "errors": s.errors, "last_error": h.last_error}
+
+    def spectrum_info(self, spec):
+        return {"type": "info", "bands": spec.BANDS, "freqs": [round(float(f), 1) for f in spec.centers],
+                "floor_db": spec.floor_db, "ceil_db": spec.ceil_db, "interval_ms": int(SPECTRUM_INTERVAL_S * 1000)}
+
+    def spectrum_frame(self, spec):
+        """Band levels (dB) of the last ``nfft`` samples of the input tap and of the output tap."""
+        a = spec.column(self.host.tap_in.latest(spec.nfft))
+        b = spec.column(self.host.tap_out.latest(spec.nfft))
+        return {"type": "frame", "in": np.round(a, 1).tolist(), "out": np.round(b, 1).tolist()}
 
     def handle(self, msg):
         """One WebSocket message -> reply dict."""
@@ -191,6 +284,34 @@ def create_app(host, preset="clean", origins=None):
             raise bad(e)
         return ctl.board_json()
 
+    @app.get("/live/pedals")
+    def pedals():
+        return {"pedals": pedal_catalogue()}
+
+    @app.post("/live/add")
+    def add(body: AddIn):
+        try:
+            ctl.add_pedal(body.type, body.index)
+        except (KeyError, ValueError) as e:
+            raise bad(e)
+        return ctl.board_json()
+
+    @app.post("/live/remove")
+    def remove(body: RemoveIn):
+        try:
+            ctl.remove_pedal(body.pedal)
+        except (KeyError, ValueError) as e:
+            raise bad(e)
+        return ctl.board_json()
+
+    @app.post("/live/order")
+    def order(body: OrderIn):
+        try:
+            ctl.set_order(body.order)
+        except ValueError as e:
+            raise bad(e)
+        return {"ok": True, "order": body.order}
+
     @app.post("/live/param")
     def param(body: ParamIn):
         try:
@@ -212,6 +333,24 @@ def create_app(host, preset="clean", origins=None):
         try:
             while True:
                 await sock.send_json(ctl.handle(await sock.receive_json()))
+        except WebSocketDisconnect:
+            pass
+
+    @app.websocket("/live/spectrum")
+    async def spectrum(sock: WebSocket):
+        await sock.accept()
+        spec = Spectrogram(host.sr)
+        try:
+            await sock.send_json(ctl.spectrum_info(spec))
+            while True:
+                try:
+                    frame = ctl.spectrum_frame(spec)
+                except NotImplementedError as e:          # the spectrum maths is still a TODO(YOU) stub
+                    await sock.send_json({"type": "error", "error": str(e)})
+                    await sock.close()
+                    return
+                await sock.send_json(frame)
+                await asyncio.sleep(SPECTRUM_INTERVAL_S)
         except WebSocketDisconnect:
             pass
 
@@ -251,6 +390,15 @@ def main(argv=None):
         import uvicorn
     except ImportError:
         sys.exit("uvicorn is not installed: pip install -r api/requirements.txt")
+    try:
+        import websockets  # noqa: F401
+    except ImportError:
+        try:
+            import wsproto  # noqa: F401
+        except ImportError:
+            print("WARNING: no WebSocket library installed, so the web page falls back to slower POST requests and the "
+                  "spectrograms will not show.  Fix: pip install websockets   (or: pip install -r api/requirements.txt)",
+                  file=sys.stderr)
     host = build_host(args)
     app = create_app(host, args.preset)
     print(f"live control on http://{args.host}:{args.port}/live/health  preset={args.preset} sr={host.sr} "
