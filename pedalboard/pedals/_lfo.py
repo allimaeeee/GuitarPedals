@@ -1,8 +1,8 @@
 """LFO helper shared by the modulation pedals (tremolo, chorus, phaser, univibe, wah).
 
-TODO(YOU): the LFO phase accumulator and the wave shapes.  The phase must persist across blocks so the
-oscillation is continuous at block boundaries (block-size invariance depends on it).
-Starting point: coursework/lfo_tremolo.py (osc with a global sample index; osc_variable_rate; tremolo_gain).
+The LFO phase accumulator and the wave shapes.  The phase persists across blocks so the oscillation is
+continuous at block boundaries (block-size invariance depends on it).
+Like osc_variable_rate in coursework/lfo_tremolo.py, but the phase is in cycles and vectorised with np.cumsum.
 """
 import numpy as np
 
@@ -17,10 +17,11 @@ class LFO:
         self.phase = 0.0
 
     def advance(self, rate_hz, sr):
-        """TODO(YOU): return the phases (in cycles, not wrapped within the block) for the next len(rate_hz)
-        samples, where rate_hz is an array (one rate per sample, so the rate can change smoothly), and store the
-        wrapped phase of the last sample in self.phase for the next block.  Hint: phase + np.cumsum(rate_hz / sr)."""
-        raise NotImplementedError("TODO(YOU): LFO.advance")
+        """Phases (in cycles, not wrapped within the block) for the next len(rate_hz) samples.  rate_hz is an
+        array with one rate per sample, so the rate can change smoothly."""
+        ph = self.phase + np.cumsum(rate_hz / sr)      # integrate the frequency: theta += f * dt
+        self.phase = float(ph[-1] % 1.0)               # remember the wrapped phase for the next block
+        return ph
 
 
 def rate_from_params(P, n):
@@ -31,6 +32,10 @@ def rate_from_params(P, n):
 
 
 def wave(ph, shape):
-    """TODO(YOU): bipolar LFO value in [-1, 1] from the phase in cycles, for shape in
-    'sine' (default), 'triangle' and 'square'.  Make the square's edges soft (e.g. tanh(8*sin)) so it does not click."""
-    raise NotImplementedError("TODO(YOU): wave")
+    """Bipolar LFO value in [-1, 1] from the phase in cycles, for shape 'sine' (default), 'triangle', 'square'."""
+    s = np.sin(2.0 * np.pi * ph)
+    if shape == "triangle":
+        return (2.0 / np.pi) * np.arcsin(s)            # arcsin of a sine is a triangle wave
+    if shape == "square":
+        return np.tanh(8.0 * s) / np.tanh(8.0)         # soft edges, so it does not click
+    return s

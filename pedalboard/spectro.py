@@ -6,15 +6,8 @@ scrolls it into a history (``push``) and turns the history into a small grid of 
 spectrograms use the same fixed dB scale, so the same colour means the same level on the input and the output and
 the pedal's effect can be compared by eye.  Levels are dBFS of a sine of that amplitude (a full-scale sine reads 0).
 
-Provided (plumbing): ``Tap``, the constants, ``freq_label``, ``ramp_text`` and ``Spectrogram.__init__``.
-TODO(YOU): the spectrum itself -- ``column``, ``push``, ``grid``, ``row_freqs`` and ``offline_spectrogram`` --
-which is the STFT from my earlier coursework:
-  coursework/grains_stft.py   hann_window, task1_extract_frames (frames of nfft at a hop), task5_stft
-                              (frame * Hann -> rfft -> magnitude)
-  coursework/dft_spectrum.py  task1_dft / task2_hann_window (Assignment 6), centroid (Assignment 5: windowed rfft ->
-                              power spectrum -> weighted by frequency)
-Reference implementation, to read after my own attempt: pedalboard2/spectro.py.
-Tests (they skip until the pieces exist): tests/test_spectro.py.
+The spectrum is the STFT from the coursework (coursework/grains_stft.py, coursework/dft_spectrum.py): window the
+last ``nfft`` samples with a Hann window, rfft, magnitude -> power -> peak power in each log-spaced band.
 """
 import numpy as np
 
@@ -68,37 +61,53 @@ class Spectrogram:
         self.lo = np.searchsorted(self.freqs, self.edges[:-1])                 # first rfft bin of each band
         self.hi = np.searchsorted(self.freqs, self.edges[1:])                  # one past the last bin of each band
         self.hist = np.full((int(history), self.BANDS), self.floor_db)         # (time, band); newest row at the end
-        # TODO(YOU): the analysis window (Hann, length nfft) and the scale factor that makes a sine of amplitude A
-        # read as A.  e.g. self.window = ..., self.scale = 2 / self.window.sum()
+        self.window = np.hanning(self.nfft)                                    # Hann window (as in the coursework)
+        self.scale = 2.0 / self.window.sum()                                   # a sine of amplitude A peaks at A
 
     def reset(self):
         self.hist[:] = self.floor_db
 
     def column(self, samples):
-        """TODO(YOU): band levels in dB, shape (BANDS,), for the last ``nfft`` samples (zero-pad at the front if fewer).
-
-        Steps: window the samples -> rfft -> magnitude * scale -> power = magnitude**2 -> for each band take the
-        PEAK power over rfft bins self.lo[b]:self.hi[b] (a sine of amplitude A then reads as A; the mean over the
-        band would read too low) -> 10*log10(power + 1e-12).  Bands narrower than one rfft bin (lo == hi, at the
-        low end) have no bin of their own: use np.interp(self.centers[b], self.freqs, power).
-        Starting point: coursework/grains_stft.py task5_stft, coursework/dft_spectrum.py centroid.
-        """
-        raise NotImplementedError("TODO(YOU): Spectrogram.column")
+        """Band levels in dB, shape (BANDS,), for the last ``nfft`` samples (zero-padded at the front if fewer)."""
+        x = np.asarray(samples, dtype=np.float64)[-self.nfft:]
+        if len(x) < self.nfft:
+            x = np.concatenate([np.zeros(self.nfft - len(x)), x])
+        mag = np.abs(np.fft.rfft(x * self.window)) * self.scale        # windowed spectrum, scaled to amplitude
+        power = mag * mag
+        peak = np.zeros(self.BANDS)
+        for b in range(self.BANDS):
+            if self.hi[b] > self.lo[b]:
+                peak[b] = power[self.lo[b]:self.hi[b]].max()           # peak, so a sine of amplitude A reads as A
+            else:                                                      # band narrower than one rfft bin
+                peak[b] = np.interp(self.centers[b], self.freqs, power)
+        return 10.0 * np.log10(peak + 1e-12)
 
     def push(self, samples):
-        """TODO(YOU): scroll the history one step (drop the oldest row) and append ``column(samples)`` as the newest."""
-        raise NotImplementedError("TODO(YOU): Spectrogram.push")
+        """Scroll the history one step (drop the oldest row) and append the new column."""
+        self.hist[:-1] = self.hist[1:]
+        self.hist[-1] = self.column(samples)
+
+    def _groups(self, rows):
+        """Band index boundaries for ``rows`` groups of bands (each group has at least one band)."""
+        rows = max(int(rows), 1)
+        edges = np.linspace(0, self.BANDS, rows + 1).round().astype(int)
+        edges[1:] = np.maximum(edges[1:], edges[:-1] + 1)
+        return np.minimum(edges, self.BANDS)
 
     def grid(self, rows, cols, n_levels=16):
-        """TODO(YOU): integer levels, shape (rows, cols), each in 0..n_levels-1; row 0 = HIGHEST frequency and the
-        last column = newest.  Take the last ``cols`` history rows (at most len(self.hist)), group the BANDS bands
-        into ``rows`` groups (take the max within a group), then map floor_db..ceil_db linearly onto 0..n_levels-1
-        (clip outside)."""
-        raise NotImplementedError("TODO(YOU): Spectrogram.grid")
+        """Integer levels (rows, cols) in 0..n_levels-1: row 0 = highest frequency, last column = newest."""
+        cols = min(int(cols), len(self.hist))
+        h = self.hist[-cols:].T                                        # (band, time)
+        edges = self._groups(rows)
+        out = np.stack([h[a:max(b, a + 1)].max(axis=0) for a, b in zip(edges[:-1], edges[1:])])
+        out = np.clip((out - self.floor_db) / (self.ceil_db - self.floor_db), 0.0, 1.0)   # floor..ceil -> 0..1
+        return np.rint(out * (n_levels - 1)).astype(int)[::-1]         # flip so the highest frequency is row 0
 
     def row_freqs(self, rows):
-        """TODO(YOU): the centre frequency (Hz) of each row of ``grid(rows, ...)``, highest first (same grouping)."""
-        raise NotImplementedError("TODO(YOU): Spectrogram.row_freqs")
+        """Centre frequency (Hz) of each row of ``grid(rows, ...)``, highest first."""
+        edges = self._groups(rows)
+        mids = np.clip((edges[:-1] + edges[1:]) // 2, 0, self.BANDS - 1)
+        return self.centers[mids][::-1]
 
 
 def freq_label(hz):
@@ -112,11 +121,19 @@ def ramp_text(levels, n_levels=16):
 
 
 def offline_spectrogram(x, sr, hop_s=0.1, nfft=2048):
-    """TODO(YOU): spectrogram of a whole recording, for the web API.  ``x`` is (n,) or (channels, n); average the
-    channels first.  Return ``{"times": [s], "freqs_hz": [Hz, ascending], "db": [[...]]}`` with ``db[band][frame]``
-    in whole dBFS (np.rint, clipped to the scale), frame k centred on times[k].
+    """Spectrogram of a whole recording, for the web API.  ``x`` is (n,) or (channels, n); channels are averaged.
 
-    Steps: build a Spectrogram; pad the signal with nfft/2 zeros at the front and nfft at the end; for each hop
-    (hop_s * sr samples) call ``column`` on the next nfft samples; stack the columns as (band, frame).
-    Starting point: coursework/grains_stft.py task1_extract_frames and task5_stft (frames at a hop)."""
-    raise NotImplementedError("TODO(YOU): offline_spectrogram")
+    Returns ``{"times": [s], "freqs_hz": [Hz, ascending], "db": [[...]]}`` with ``db[band][frame]`` in whole dBFS,
+    on the same scale as the terminal spectrograms (a full-scale sine reads 0).  Frame k is centred on times[k].
+    """
+    x = np.asarray(x, dtype=np.float64)
+    if x.ndim == 2:
+        x = x.mean(axis=0)                                             # average the channels
+    sp = Spectrogram(sr, nfft=nfft)
+    hop = max(int(round(hop_s * sr)), 1)
+    pad = np.concatenate([np.zeros(nfft // 2), x, np.zeros(nfft)])     # so frame k is centred on sample k * hop
+    starts = range(0, max(len(x), 1), hop)
+    cols = np.stack([sp.column(pad[a:a + nfft]) for a in starts], axis=1)   # (band, frame)
+    return {"times": [round(a / sr, 3) for a in starts],
+            "freqs_hz": [round(float(f), 1) for f in sp.centers],
+            "db": np.rint(np.clip(cols, sp.floor_db, sp.ceil_db)).astype(int).tolist()}

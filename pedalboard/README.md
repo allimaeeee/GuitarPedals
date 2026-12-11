@@ -1,11 +1,11 @@
 # pedalboard: guitar amp + pedalboard library
 
-> **Status: this package mirrors `pedalboard2/` (the AI-drafted reference), with the pieces I am writing myself left as `TODO(YOU)` stubs.**
+> **Status: this package mirrors `pedalboard2/`. All the former `TODO(YOU)` stubs are now implemented (written with Claude's help, in the style of my coursework code); the table below lists what they were.**
 > Everything else (core, board, render, realtime host, terminal UI, presets, oversampling, FFT convolution,
 > IR synthesis, reverb, pitch shifter, octaver, tuner, looper, DI box, gain, wah, filter, buffer, EQ, amp, overdrive,
 > fuzz, distortion, univibe) is copied from `pedalboard2/` and works as soon as the stubs it depends on are written.
 
-## What I write myself (`TODO(YOU)`)
+## The pieces that were `TODO(YOU)` stubs
 
 | File | Stub | Starting point in `coursework/` |
 | --- | --- | --- |

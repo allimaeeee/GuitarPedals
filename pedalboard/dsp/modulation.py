@@ -21,22 +21,32 @@ from .delayline import read_hermite
 
 
 def allpass_coeff(f, sr):
-    """TODO(YOU): coefficient a of the first-order all-pass H(z) = (a + z^-1) / (1 + a z^-1) whose phase is
-    -90 degrees at frequency f: a = (tan(pi f / sr) - 1) / (tan(pi f / sr) + 1).  f may be an array;
-    clip it to [5 Hz, 0.49 sr] first."""
-    raise NotImplementedError("TODO(YOU): allpass_coeff")
+    """Coefficient a of H(z) = (a + z^-1) / (1 + a z^-1), whose phase is -90 degrees at frequency f."""
+    t = np.tan(np.pi * np.clip(f, 5.0, 0.49 * sr) / sr)
+    return (t - 1.0) / (t + 1.0)
 
 
+@jit
 def allpass_cascade_kernel(x, a, nst, fb, z, last, y):
-    """TODO(YOU): run nst first-order all-pass stages in series (phaser).
+    """Run nst first-order all-pass stages in series (phaser).
 
     x (C, n) input, a (8, m) coefficient per stage per sample (m == n or 1), fb feedback gain (array of length n or
     1), z (C, 8) the stage states, last (C,) the previous cascade output (for feedback), y (C, n) output.
-    Per sample and channel: v = x + fb * last; for each stage s: out = a*v + z[s]; z[s] = v - a*out; v = out.
-    Add @jit (from ._jit) once it is correct.  Starting point: coursework/karplus_strong.py ks_filter
-    (a per-sample difference equation with state carried between blocks).
     """
-    raise NotImplementedError("TODO(YOU): allpass_cascade_kernel")
+    C, n = x.shape
+    m = a.shape[1]
+    for i in range(n):
+        j = i if m > 1 else 0
+        f = fb[i] if fb.shape[0] > 1 else fb[0]
+        for c in range(C):
+            v = x[c, i] + f * last[c]             # feed the last output back into the first stage
+            for s in range(nst):
+                aj = a[s, j]
+                out = aj * v + z[c, s]            # y[n] = a x[n] + z
+                z[c, s] = v - aj * out            # z[n+1] = x[n] - a y[n]
+                v = out
+            last[c] = v
+            y[c, i] = v
 
 
 @jit

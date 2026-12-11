@@ -106,6 +106,7 @@ class RealtimeHost:
         self._fade_pos = self._fade_len = 0
         self.q = queue.SimpleQueue()
         self.tap_in, self.tap_out = Tap(), Tap()    # the last ~0.4 s of what comes in / goes out (for the spectrograms)
+        self._mono = np.zeros(max(self.block * 4, 4096), dtype=np.float32)   # scratch for the mono output mix
         self.stats = Stats()
         self.last_error = None
         self.stream = None
@@ -169,12 +170,14 @@ class RealtimeHost:
                         if ch < outdata.shape[1]:
                             outdata[:, ch] = t[min(k, t.shape[0] - 1)]
             np.clip(outdata, -1.0, 1.0, out=outdata)
-            # TODO(YOU): feed the two taps so the interface can draw spectrograms (no allocation, no locks):
-            #   self.tap_in.write(indata[:, self.in_channel])   # what comes in: the guitar, before the pedals
-            #   self.tap_out.write(<mono mix of outdata's channels>)   # what goes out, after the pedals and master
-            # (Tap.write takes a 1-D array.  Preallocate a scratch array in __init__ for the mono mix, e.g.
-            #  np.add(outdata[:, 0], outdata[:, 1], out=scratch[:frames]); scratch *= 0.5.)
-            # Do NOT raise NotImplementedError here: an exception in the callback is caught below and silences the output.
+            self.tap_in.write(indata[:, self.in_channel])
+            if outdata.shape[1] > 1 and frames <= len(self._mono):
+                m = self._mono[:frames]
+                np.add(outdata[:, 0], outdata[:, 1], out=m)
+                m *= 0.5
+                self.tap_out.write(m)
+            else:
+                self.tap_out.write(outdata[:, 0])
         except Exception as e:
             outdata[:] = 0.0
             self.last_error = repr(e)

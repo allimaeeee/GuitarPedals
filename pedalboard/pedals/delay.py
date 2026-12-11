@@ -1,10 +1,10 @@
 """Delay (echo) with tempo sync and ping-pong.
 
-TODO(YOU): feedback delay (ch. 13).  Echoes repeat and get darker: a ring-buffer delay line read with fractional
-interpolation, a one-pole low-pass in the feedback loop (lp_hz), and a feedback gain.  Keep the loop bounded at
+Feedback delay (ch. 13).  Echoes repeat and get darker: a ring-buffer delay line read with fractional
+interpolation, a one-pole low-pass in the feedback loop (lp_hz), and a feedback gain.  The loop is kept bounded at
 feedback > 1 (a saturator in the loop).  sync="on" replaces time_ms by one `division` note at `bpm`
 (_sync.division_ms).  Ping-pong (stereo output) alternates echoes left/right.  mix is the wet/dry balance.
-The heavy lifting is dsp/delayline.py feedback_delay_kernel (also yours); this pedal turns the parameters into
+The heavy lifting is dsp/delayline.py feedback_delay_kernel; this pedal turns the parameters into
 per-sample arrays, allocates the buffer, and mixes.
 Starting point: coursework/karplus_strong.py ks_filter (delay line + feedback + low-pass).
 """
@@ -38,13 +38,27 @@ class Delay(Pedal):
         self.add("division", "1/8d", choices=DIVISIONS)
 
     def _prepare(self):
-        # TODO(YOU): allocate the ring buffer (pow2_at_least(MAX_MS * sr / 1000) samples per channel), write position
-        raise NotImplementedError("TODO(YOU): Delay._prepare")
+        L = pow2_at_least(int(MAX_MS * 1e-3 * self.sr) + 8)      # ring buffer long enough for the longest delay
+        self.buf = np.zeros((self.nch, L))
+        self._wet = np.zeros((self.nch, self.max_block))
 
     def _reset(self):
-        # TODO(YOU): zero the buffer, the write position and the low-pass state
-        raise NotImplementedError("TODO(YOU): Delay._reset")
+        self.buf[:] = 0.0
+        self.wpos = 0
+        self.lps = np.zeros(self.nch)                            # the loop low-pass's memory
 
     def _process(self, x, n):
-        # TODO(YOU): per-sample arrays from the params -> feedback_delay_kernel -> wet/dry mix -> self._out[:, :n]
-        raise NotImplementedError("TODO(YOU): Delay._process")
+        P = self.params
+        if P["sync"].value == "on":
+            ms = np.minimum(division_ms(P["bpm"].tick(n), P["division"].value), MAX_MS)
+        else:
+            ms = P["time_ms"].tick(n)
+        d = np.maximum(ms * self.sr / 1000.0, 1.0)               # delay in samples, one per sample
+        lpa = np.exp(-2.0 * np.pi * P["lp_hz"].tick(n, True) / self.sr)   # one-pole low-pass coefficient
+        wet = self._wet[:, :n]
+        self.wpos = feedback_delay_kernel(x, self.buf, self.wpos, d, P["feedback"].tick(n, True), lpa,
+                                          self.lps, P["pingpong"].value == "on" and self.nch == 2, wet)
+        out = self._out[:, :n]
+        np.multiply(wet, P["mix"].tick(n), out=out)               # dry always passes; mix scales the echoes
+        out += x
+        return out

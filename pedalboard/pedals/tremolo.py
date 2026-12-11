@@ -1,6 +1,6 @@
 """Tremolo.
 
-TODO(YOU): amplitude modulation with an LFO (ch. 6).  g = 1 - depth * (1 - m) / 2 with the bipolar LFO m in
+Amplitude modulation with an LFO (ch. 6).  g = 1 - depth * (1 - m) / 2 with the bipolar LFO m in
 [-1, 1], so the gain swings between 1 and 1 - depth.  Shapes: sine, triangle, square (soft edges).  The rate is
 in Hz or tempo-synced (sync="on": one cycle per `division` at `bpm`; rate_from_params in _lfo.py does that).
 For stereo input, `spread` offsets the right channel's LFO by up to half a cycle (auto-pan).
@@ -26,14 +26,20 @@ class Tremolo(Pedal):
         self.add("division", "1/8", choices=DIVISIONS)
 
     def _prepare(self):
-        # TODO(YOU): self.lfo = LFO()
-        raise NotImplementedError("TODO(YOU): Tremolo._prepare")
+        self.lfo = LFO()                       # the phase persists between blocks
 
     def _reset(self):
-        # TODO(YOU): self.lfo.reset()
-        raise NotImplementedError("TODO(YOU): Tremolo._reset")
+        self.lfo.reset()
 
     def _process(self, x, n):
-        # TODO(YOU): ph = self.lfo.advance(rate_from_params(self.params, n), self.sr); gain from wave(ph, shape);
-        # return x * gain written into self._out[:, :n]
-        raise NotImplementedError("TODO(YOU): Tremolo._process")
+        P = self.params
+        ph = self.lfo.advance(rate_from_params(P, n), self.sr)        # phase in cycles, one per sample
+        depth = P["depth"].tick(n)
+        shape = P["shape"].value
+        out = self._out[:, :n]
+        for c in range(self.nch):
+            # auto-pan: channel 1 is offset by up to half a cycle
+            off = 0.5 * P["spread"].value if c == 1 else 0.0
+            m = wave(ph + off, shape)                                 # bipolar LFO in [-1, 1]
+            out[c] = x[c] * (1.0 - depth * (1.0 - m) / 2.0)           # gain swings between 1 and 1 - depth
+        return out

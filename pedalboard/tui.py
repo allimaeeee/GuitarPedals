@@ -273,29 +273,59 @@ class Browser:
         self.view = "spectrum" if self.view == "controls" else "controls"
 
     def tick(self, now=None):
-        """TODO(YOU): add one spectrogram column per HOP seconds of wall-clock time while audio is live.
-
-        Steps: ``now = time.monotonic()`` if None; if self.host is None, reset self._last_tick to None and return 0;
-        the first call just records self._last_tick = now; otherwise n = int((now - self._last_tick) / HOP), capped
-        at 4 (so a stall does not freeze the screen); if n >= 1 set self._last_tick = now and, n times,
-        ``self.spec_in.push(self.host.tap_in.latest(self.spec_in.nfft))`` and the same for spec_out / tap_out.
-        Return n.  (run() calls this every loop; a NotImplementedError from here or from Spectrogram is caught
-        and shown on the screen instead of crashing.)"""
-        raise NotImplementedError("TODO(YOU): Browser.tick")
+        """Add one spectrogram column per HOP seconds of wall-clock time (only while audio is live)."""
+        now = time.monotonic() if now is None else now
+        if self.host is None:
+            self._last_tick = None
+            return 0
+        if self._last_tick is None:
+            self._last_tick = now
+            return 0
+        n = min(int((now - self._last_tick) / HOP), 4)
+        if n >= 1:
+            self._last_tick = now
+            for _ in range(n):
+                self.spec_in.push(self.host.tap_in.latest(self.spec_in.nfft))
+                self.spec_out.push(self.host.tap_out.latest(self.spec_out.nfft))
+        return n
 
     def _spectrum_lines(self, width, height):
-        """TODO(YOU): the screen for the spectrogram view -> [(style, text)] of exactly ``height`` lines, each at most
-        ``width`` characters, like main_lines.
-
-        Layout: a title line, the status line, the big pedal name, the bypass line, the selected parameter
-        (self.param_rows(width, 1)), then two panels (INPUT, OUTPUT) and two key-help lines; if there is no room for
-        both panels (fewer than 3 rows each) show a "window too small" message instead.  For each panel: a title
-        line, then ``panel`` rows of  f"{label:>4s} |" + ramp_text(levels_row, N_LEVELS)  with label from freq_label
-        at 100/300/1k/3k/10k Hz (use Spectrogram.row_freqs) -- 6 characters before the cells.
-        ALSO fill self.cell_rows = {line_index: (6, levels_row)} so run() can paint the cells in colour (it replaces
-        the characters with coloured blanks); reset it to {} at the start.
-        Starting point: main_lines above (same kinds of lines), and spectro.Spectrogram.grid / row_freqs."""
-        raise NotImplementedError("TODO(YOU): Browser._spectrum_lines")
+        ped = self.current()
+        pos, total = self.position
+        mode = "SINGLE PEDAL" if self.mode == "pedal" else f"PRESET BOARD: {self.preset}"
+        lines = [("title", f" PEDALBOARD   mode: {mode}   view: spectrograms"[:width]),
+                 ("dim", self.status_line()[:width]),
+                 ("big", f"<   {self.title.upper()}   >".center(width)),
+                 ("dim", f"pedal {pos} of {total}      bypass: {'ON' if ped.bypass else 'off'}".center(width))]
+        lines += [("ok", "  " + t[:width - 2]) for t in self.extra_lines()[:2]]
+        lines += self.param_rows(width, 1)
+        footer = [("title", " <-/->: pedal   Up/Down: param   +/-: change   r: reset   b: bypass   v: controls"[:width]),
+                  ("title", " m: single/board   p: preset   l: list   c: connect   q: quit"[:width])]
+        if self.msg:
+            footer.insert(0, ("bad", " " + self.msg[:width - 2]))
+        self.cell_rows = {}
+        panel = (height - len(lines) - len(footer) - 2) // 2          # rows per spectrogram (each has a title line)
+        if panel < 3:
+            lines.append(("bad", " window too small for the spectrograms - make it taller, or press v"[:width]))
+            while len(lines) < height - len(footer):
+                lines.append(("normal", ""))
+            return (lines + footer)[:height]
+        x0 = 6
+        cols = max(width - x0 - 1, 8)
+        for label, spec in (("INPUT: your guitar, before the pedals", self.spec_in),
+                            ("OUTPUT: after the pedals", self.spec_out)):
+            lines.append(("title", f" {label}   (newest at right, {cols * HOP:.0f} s shown)"[:width]))
+            grid, freqs = spec.grid(panel, cols, N_LEVELS), spec.row_freqs(panel)
+            marks = {}
+            for hz in (100, 300, 1000, 3000, 10000):
+                r = int(np.argmin(np.abs(np.log(freqs / hz))))
+                marks.setdefault(r, freq_label(hz))
+            for r in range(panel):
+                self.cell_rows[len(lines)] = (x0, grid[r])
+                lines.append(("normal", f"{marks.get(r, ''):>4s} |" + ramp_text(grid[r], N_LEVELS)))
+        while len(lines) < height - len(footer):
+            lines.append(("normal", ""))
+        return (lines + footer)[:height]
 
     def stop_audio(self):
         if self.host is not None:

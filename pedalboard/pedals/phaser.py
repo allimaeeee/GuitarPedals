@@ -1,6 +1,6 @@
 """Phaser.
 
-TODO(YOU): the all-pass stages (ch. 12/13).  A cascade of 2-8 first-order all-pass filters whose break frequency is
+The all-pass stages (ch. 12/13).  A cascade of 2-8 first-order all-pass filters whose break frequency is
 swept by an LFO between freq_min and freq_max (geometrically: f = fmin * (fmax/fmin)**pos, pos = 0.5 + 0.5 * depth *
 lfo).  Summing the cascade with the dry signal cancels the frequencies where the total phase shift is 180 degrees,
 giving N/2 moving notches.  `feedback` from the last stage back to the input deepens the notches (|feedback| < 1).
@@ -30,13 +30,26 @@ class Phaser(Pedal):
         self.add("division", "1/2", choices=DIVISIONS)
 
     def _prepare(self):
-        # TODO(YOU): self.lfo = LFO(); a coefficient array (8, max_block)
-        raise NotImplementedError("TODO(YOU): Phaser._prepare")
+        self.lfo = LFO()
+        self._A = np.zeros((8, self.max_block))                  # coefficient per stage per sample
 
     def _reset(self):
-        # TODO(YOU): zero the stage states z (nch, 8), the feedback memory, and the LFO phase
-        raise NotImplementedError("TODO(YOU): Phaser._reset")
+        self.lfo.reset()
+        self.z = np.zeros((self.nch, 8))                         # the stages' states
+        self.last = np.zeros(self.nch)                           # last cascade output, for the feedback
 
     def _process(self, x, n):
-        # TODO(YOU): per-sample coefficients from the LFO -> allpass_cascade_kernel -> mix with the dry signal -> self._out[:, :n]
-        raise NotImplementedError("TODO(YOU): Phaser._process")
+        P = self.params
+        ph = self.lfo.advance(rate_from_params(P, n), self.sr)
+        pos = 0.5 + 0.5 * P["depth"].tick(n) * wave(ph, P["wave"].value)   # sweep position in [0, 1]
+        fmin = P["freq_min"].tick(n)
+        fmax = np.maximum(P["freq_max"].tick(n), fmin * 1.01)
+        a = allpass_coeff(fmin * np.power(fmax / fmin, pos), self.sr)      # geometric sweep fmin..fmax
+        A = self._A[:, :n]
+        A[:] = a                                                 # every stage uses the same break frequency
+        out = self._out[:, :n]
+        allpass_cascade_kernel(x, A, int(P["stages"].value), P["feedback"].tick(n, True), self.z, self.last, out)
+        mix = P["mix"].tick(n)
+        out *= mix                                               # (1 - mix) * dry + mix * cascade
+        out += x * (1.0 - mix)
+        return out

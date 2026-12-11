@@ -34,28 +34,52 @@ def read_hermite(row, wpos, d, mask):
     return ((c3 * f + c2) * f + c1) * f + y0
 
 
+@jit
 def modulated_delay_kernel(x, buf, wpos, d, y):
     """Feed-forward modulated delay (for the Chorus): y[c,i] = x delayed by d[c,i] samples.
 
-    TODO(YOU): x is (C, n), buf is (C, L) with L a power of two, d is (C, n) in samples, y is the output (C, n).
-    For each sample: read d samples behind the write position with read_hermite (above), then write x into the
-    ring buffer and advance wpos.  Return the new wpos (the caller stores it, so blocks join seamlessly).
-    Add @jit (from ._jit) once it is correct and the profiler says the Python loop is too slow.
-    Starting point: coursework/karplus_strong.py task5_ks_block (ring-buffer state carried between blocks).
+    x is (C, n), buf is (C, L) with L a power of two, d is (C, n) in samples, y is the output (C, n).
+    Returns the new write position (the caller stores it, so blocks join seamlessly).
     """
-    raise NotImplementedError("TODO(YOU): modulated_delay_kernel")
+    C, n = x.shape
+    mask = buf.shape[1] - 1
+    for i in range(n):
+        for c in range(C):
+            y[c, i] = read_hermite(buf[c], wpos, d[c, i], mask)   # read first: d samples behind the write head
+            buf[c, wpos & mask] = x[c, i]                         # then write the new sample
+        wpos += 1
+    return wpos
 
 
+@jit
 def feedback_delay_kernel(x, buf, wpos, d, fb, lpa, lps, pingpong, y):
     """Feedback delay (for the Delay pedal): echoes that repeat and get darker.
 
-    TODO(YOU): x (C, n), buf (C, L) ring buffer, d / fb / lpa are per-sample arrays of length n or 1 (delay in
+    x (C, n), buf (C, L) ring buffer, d / fb / lpa are per-sample arrays of length n or 1 (delay in
     samples, feedback gain, one-pole low-pass coefficient), lps (C,) is the low-pass state, y (C, n) is the output.
-    For each sample: wet = read_hermite(buf, wpos, d); y = wet; low-pass the wet in the loop (lps), scale by fb,
-    and write x + feedback back into the buffer.  Keep the loop bounded when fb >= 1 (saturate the feedback,
-    e.g. 2*tanh(fb*s/2)).  With pingpong (stereo) the input enters line 0 and each line feeds the other.
-    Return the new wpos.
-    Starting point: coursework/karplus_strong.py ks_filter -- y[n] = x[n] + g*(y[n-M] + y[n-M-1])/2 is a
-    feedback delay with a low-pass in the loop.
+    Like Karplus-Strong: y[n] = x[n] + g * lowpass(y[n - M]).  The loop signal is 2*tanh(fb*s/2), which has gain
+    fb for small signals but is bounded by +-2, so the loop cannot blow up when fb >= 1.
+    With pingpong (stereo) the input enters line 0 and each line feeds the other.
+    Returns the new wpos.
     """
-    raise NotImplementedError("TODO(YOU): feedback_delay_kernel")
+    C, n = x.shape
+    mask = buf.shape[1] - 1
+    f = np.zeros(C)                                   # what each line feeds back this sample
+    for i in range(n):
+        di = d[i] if d.shape[0] > 1 else d[0]
+        fbi = fb[i] if fb.shape[0] > 1 else fb[0]
+        ai = lpa[i] if lpa.shape[0] > 1 else lpa[0]
+        for c in range(C):
+            w = read_hermite(buf[c], wpos, di, mask)  # the echo: what was written di samples ago
+            y[c, i] = w
+            lps[c] = (1.0 - ai) * w + ai * lps[c]     # one-pole low-pass in the loop: each repeat is darker
+            f[c] = 2.0 * np.tanh(0.5 * fbi * lps[c])
+        if pingpong and C == 2:
+            xm = 0.5 * (x[0, i] + x[1, i])
+            buf[0, wpos & mask] = xm + f[1]           # line 0 hears the input and line 1's echo
+            buf[1, wpos & mask] = f[0]                # line 1 hears only line 0's echo
+        else:
+            for c in range(C):
+                buf[c, wpos & mask] = x[c, i] + f[c]
+        wpos += 1
+    return wpos

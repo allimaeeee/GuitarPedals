@@ -24,15 +24,57 @@ KINDS = ("lowpass", "highpass", "bandpass", "notch", "allpass", "peaking",
 def rbj(kind, f0, sr, q=0.7071, gain_db=0.0):
     """Vectorised RBJ coefficients -> array (5, m): b0, b1, b2, a1, a2 (a0 already divided out).
 
-    TODO(YOU): implement from the Audio EQ Cookbook for every kind in KINDS
-    ('lowpass', 'highpass', 'bandpass', 'notch', 'allpass', 'peaking', 'lowshelf', 'highshelf').
-    f0, q and gain_db may be arrays with one value per sample (a smoothed parameter): return one coefficient
-    column per sample (m == n), or a single column (m == 1) when they are all scalars. Clip f0 below Nyquist.
-    BiquadChain below (provided) runs the sections and keeps the filter state between blocks.
-    Starting point: coursework/karplus_strong.py ks_filter (same per-sample difference-equation form).
-    Check against scipy.signal.freqz / the plot in demos/plot_responses.py.
+    f0, q and gain_db may be arrays with one value per sample (a smoothed parameter): one coefficient
+    column per sample (m == n), or a single column (m == 1) when they are all scalars.
     """
-    raise NotImplementedError("TODO(YOU): rbj() cookbook coefficients")
+    # make f0, q and gain_db arrays of one common length m (a scalar becomes length 1)
+    f0, q, gain_db = np.broadcast_arrays(np.atleast_1d(np.asarray(f0, dtype=np.float64)),
+                                         np.atleast_1d(np.asarray(q, dtype=np.float64)),
+                                         np.atleast_1d(np.asarray(gain_db, dtype=np.float64)))
+    f0 = np.clip(f0, 1.0, 0.49 * sr)          # keep the corner frequency below Nyquist
+    q = np.maximum(q, 1e-3)
+    w0 = 2.0 * np.pi * f0 / sr
+    cw, sw = np.cos(w0), np.sin(w0)
+    alpha = sw / (2.0 * q)
+    A = 10.0 ** (gain_db / 40.0)              # amplitude of the shelf / peak (sqrt of the power gain)
+    one = np.ones_like(cw)
+    if kind == "lowpass":
+        b0, b1, b2 = (1 - cw) / 2, 1 - cw, (1 - cw) / 2
+        a0, a1, a2 = 1 + alpha, -2 * cw, 1 - alpha
+    elif kind == "highpass":
+        b0, b1, b2 = (1 + cw) / 2, -(1 + cw), (1 + cw) / 2
+        a0, a1, a2 = 1 + alpha, -2 * cw, 1 - alpha
+    elif kind == "bandpass":                  # constant 0 dB peak gain
+        b0, b1, b2 = alpha, 0 * one, -alpha
+        a0, a1, a2 = 1 + alpha, -2 * cw, 1 - alpha
+    elif kind == "notch":
+        b0, b1, b2 = one, -2 * cw, one
+        a0, a1, a2 = 1 + alpha, -2 * cw, 1 - alpha
+    elif kind == "allpass":
+        b0, b1, b2 = 1 - alpha, -2 * cw, 1 + alpha
+        a0, a1, a2 = 1 + alpha, -2 * cw, 1 - alpha
+    elif kind == "peaking":
+        b0, b1, b2 = 1 + alpha * A, -2 * cw, 1 - alpha * A
+        a0, a1, a2 = 1 + alpha / A, -2 * cw, 1 - alpha / A
+    elif kind in ("lowshelf", "highshelf"):
+        beta = 2.0 * np.sqrt(A) * alpha
+        if kind == "lowshelf":
+            b0 = A * ((A + 1) - (A - 1) * cw + beta)
+            b1 = 2 * A * ((A - 1) - (A + 1) * cw)
+            b2 = A * ((A + 1) - (A - 1) * cw - beta)
+            a0 = (A + 1) + (A - 1) * cw + beta
+            a1 = -2 * ((A - 1) + (A + 1) * cw)
+            a2 = (A + 1) + (A - 1) * cw - beta
+        else:
+            b0 = A * ((A + 1) + (A - 1) * cw + beta)
+            b1 = -2 * A * ((A - 1) + (A + 1) * cw)
+            b2 = A * ((A + 1) + (A - 1) * cw - beta)
+            a0 = (A + 1) - (A - 1) * cw + beta
+            a1 = 2 * ((A - 1) - (A + 1) * cw)
+            a2 = (A + 1) - (A - 1) * cw - beta
+    else:
+        raise ValueError(f"unknown biquad kind {kind!r}")
+    return np.stack([b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0])
 
 
 @jit
