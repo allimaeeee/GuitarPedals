@@ -2,7 +2,7 @@
 
 > **Status: this package mirrors `pedalboard2/`. All the former `TODO(YOU)` stubs are now implemented (written with Claude's help, in the style of my coursework code); the table below lists what they were.**
 > Everything else (core, board, render, realtime host, terminal UI, presets, oversampling, FFT convolution,
-> IR synthesis, reverb, pitch shifter, octaver, tuner, looper, DI box, gain, wah, filter, buffer, EQ, amp, overdrive,
+> IR synthesis, reverb, pitch shifter, octaver, tuner, looper, gain, amp, overdrive,
 > fuzz, distortion, univibe) is copied from `pedalboard2/` and works as soon as the stubs it depends on are written.
 
 ## The pieces that were `TODO(YOU)` stubs
@@ -14,16 +14,12 @@
 | `dsp/delayline.py` | `modulated_delay_kernel`, `feedback_delay_kernel` | `karplus_strong.py` (`ks_filter`, `task5_ks_block`) |
 | `dsp/modulation.py` | `allpass_coeff`, `allpass_cascade_kernel` | `karplus_strong.py` `ks_filter` |
 | `pedals/_lfo.py` | `LFO.advance`, `wave` | `lfo_tremolo.py` |
-| `pedals/gate.py` | `NoiseGate` envelope logic | `dynamics.py` `_compress_gain` |
-| `pedals/compressor.py` | `Compressor` (RMS detector, soft knee, attack/release) | `dynamics.py` `bus_compress` |
-| `pedals/tremolo.py` | `Tremolo` | `lfo_tremolo.py` `tremolo_gain`, `osc` |
 | `pedals/delay.py` | `Delay` (feedback delay) | `karplus_strong.py` |
 | `pedals/chorus.py` | `Chorus` (modulated delay) | `lfo_tremolo.py`, `realtime_blocks.py` |
 | `pedals/phaser.py` | `Phaser` (all-pass stages) | `lfo_tremolo.py` |
 | `realtime.py` (spectrogram taps) | two lines in `RealtimeHost.callback` that feed `tap_in` / `tap_out` (marked `TODO(YOU)`) | `spectro.Tap` |
 | `tui.py` (spectrogram view) | `Browser.tick` and `Browser._spectrum_lines` behind the `v` key (the key, colours and loop are provided) | `spectro.py` |
 | `spectro.py` | `Spectrogram.column`, `push`, `grid`, `row_freqs`, `offline_spectrogram` (`Tap` and the helpers are provided) | `grains_stft.py`, `dft_spectrum.py` |
-| `pedals/cab.py` | `Cab` direct block convolution with a carried tail | `convolution.py` |
 
 Stubs raise `NotImplementedError("TODO(YOU): ...")`. The tests in `tests/` skip (not fail) whatever hits a stub,
 and the terminal UI shows "NOT WRITTEN YET" for that pedal and passes the audio through, so you can build
@@ -34,12 +30,12 @@ The reference implementations are in `pedalboard2/`; read them after your own at
 
 | Needs | Pedals that stay silent/blocked until it is written |
 | --- | --- |
-| `rbj()` | EQ, Buffer, Amp, Overdrive, Fuzz, Distortion |
+| `rbj()` | Amp, Overdrive, Fuzz, Distortion |
 | `dsp/shapers.py` | Overdrive, Fuzz, Distortion, Amp |
 | `pedals/_lfo.py` and `allpass_*` | Phaser, Univibe |
-| their own stub | NoiseGate, Compressor, Tremolo, Delay, Chorus, Phaser, Cab |
+| their own stub | Delay, Chorus, Phaser |
 
-Working already: Gain, Filter, Wah (manual and envelope modes), Reverb, PitchShifter, Octaver, Tuner, Looper, DI Box.
+Working already: Gain, Reverb, PitchShifter, Octaver, Tuner, Looper.
 Run the tests with `python -m pytest tests` (set `PYTHONPATH=.`).
 
 Block-based, stateful, sample-rate-agnostic DSP in Python/numpy (numba optional).
@@ -57,7 +53,7 @@ Status: **Tiers 1, 2 and 3 complete**, including the real-time host (see "Real-t
     PYTHONPATH=.:demos python demos/demo_ks_guitar.py   # demos/out/{dry,clean,crunch,funk_wah,fuzz_lead,ambient}.wav
     PYTHONPATH=.:demos python demos/demo_reroute.py     # demos/out/reroute*.wav
     PYTHONPATH=.:demos python demos/plot_responses.py   # demos/out/responses.png  (--show to open a window)
-    PYTHONPATH=.:demos python demos/demo_tier2_3.py     # phaser/tremolo/univibe/pitch/octaver/looper/DI WAVs + tuner printout
+    PYTHONPATH=.:demos python demos/demo_tier2_3.py     # phaser/univibe/pitch/octaver/looper WAVs + tuner printout
     python demos/make_presets.py                         # regenerate pedalboard/presets/*.json
 
 `PEDALBOARD_NO_NUMBA=1` forces the pure-Python path (identical output, much slower for per-sample loops).
@@ -113,8 +109,6 @@ Tips and gotchas
 * `sounddevice is not installed in this Python`: you are not in the project venv; use the chained command above.
 * The REPL needs a real terminal window (it reads the keyboard); it quits immediately if started from a shell that
   gives it no input.
-* A **DI/line-out** tap can go to extra output channels: add a `DIBox` to the preset and pass `--di-out 2,3` (needs an
-  output device with 4+ channels).  Output is hard-clipped at +-1 as a safety; `master <dB>` trims the level.
 
 ## Switching modes while playing
 
@@ -138,12 +132,8 @@ changing one cross-fades old and new behaviour, so there is no click:
 | Pedal | Parameter | Values |
 |---|---|---|
 | `Distortion` | `mode` | `vintage`, `modern` |
-| `Wah` | `mode` | `manual` (use `pedal`), `envelope` (auto-wah), `lfo`; `sync` `on` + `bpm`/`division` for tempo sync |
-| `Filter` | `mode` | `lowpass`, `bandpass`, `highpass`, `notch` |
-| `Compressor` | `detector` | `rms`, `peak` |
 | `Delay` | `pingpong`, `sync`, `division` | `off`/`on`; tempo-synced note value (`1/8d`, `1/4`, ...) |
-| `Cab` | `voicing` | `4x12`, `2x12`, `1x12`, `direct` |
-| `Phaser` / `Tremolo` / `Univibe` | `stages`, `shape`, `mode` | e.g. `set trem shape square`, `set uv mode vibrato` |
+| `Phaser` / `Univibe` | `stages`, `shape`, `mode` | e.g. `set trem shape square`, `set uv mode vibrato` |
 | `Looper` | `state` | `record`, `play`, `overdub`, `stop`, `clear` (applies on the exact sample; set `quantize` to `beat`/`bar`) |
 
 Example session: `load crunch`, `set od drive 0.8`, `bypass delay on`, `set wah mode envelope`,
@@ -177,9 +167,9 @@ The status line shows `AUDIO: LIVE`, the callback load and xruns.
 
 ```python
 from pedalboard import Board, Parallel, render, process_pq
-from pedalboard.pedals import Overdrive, Amp, Cab, Delay, Reverb
+from pedalboard.pedals import Overdrive, Amp, Delay, Reverb
 
-board = Board([Overdrive(name="od", drive=0.5), Amp(name="amp", cab="off"), Cab(name="cab"), Delay(name="dly"), Reverb(name="verb")],
+board = Board([Overdrive(name="od", drive=0.5), Amp(name="amp"), Delay(name="dly"), Reverb(name="verb")],
               sr=44100, channels=1)
 y = render(board, x, 44100, events=[
     (2.0, ("param", "od", "drive", 0.9)),              # smoothed, applied at the exact sample
@@ -205,18 +195,12 @@ board.save("my.json"); Board.load("my.json")           # JSON presets
 | Pedal | DSP technique |
 |---|---|
 | `Gain` | smoothed dB gain |
-| `NoiseGate` | peak follower + hysteresis + hold + attack/release |
-| `Compressor` | feed-forward RMS/peak detector, quadratic soft knee, attack/release on dB gain reduction, makeup, parallel mix |
 | `Overdrive` | pre-EQ (mid hump) -> asymmetric tanh, 2x oversampled -> DC block -> tone LP |
 | `Fuzz` | high gain -> gate/starve expander -> bias -> hard asymmetric clip, 2x oversampled |
 | `Distortion` | vintage (soft clip + tanh) / modern (3 stages, mid scoop) multi-stage clipping, 2x oversampled |
-| `EQ` | 5 RBJ biquads (shelf, 3 peaks, shelf), per-sample coefficients while automating |
-| `Filter` | TPT state-variable filter, LP/BP/HP/notch, log-smoothed cutoff, Q up to 30 |
-| `Wah` | resonant SVF band-pass; centre from manual pedal / envelope follower / tempo-synced LFO |
 | `Delay` | Hermite fractional delay, LP + saturator in the feedback loop, tempo sync, ping-pong |
 | `Chorus` | modulated short delays, quadrature LFOs for stereo spread |
 | `Reverb` | convolution with an IR synthesised in code (multi-band decaying stereo noise), zero-latency partitioned FFT convolution |
-| `Cab` | minimum-phase IR synthesised from an EQ curve (4x12 / 2x12 / 1x12 / direct), partitioned convolution |
 | `Amp` | input gain -> tone stack -> 2-stage oversampled preamp -> power-amp sag + saturation -> presence -> built-in cabinet (`cab` = 4x12/2x12/1x12/direct/off, default 4x12; set `off` when a separate `Cab` follows) -> master |
 
 ## Tier 2 and 3 pedals
@@ -224,21 +208,18 @@ board.save("my.json"); Board.load("my.json")           # JSON presets
 | Pedal | DSP technique |
 |---|---|
 | `Phaser` | 2-8 cascaded first-order all-pass stages swept by an LFO (sine/triangle, Hz or tempo-synced), feedback, wet/dry notches |
-| `Tremolo` | amplitude modulation: sine / triangle / soft-edged square, tempo sync, stereo spread (auto-pan) |
 | `Univibe` | 4 all-pass stages with uneven frequencies + lamp-like asymmetric LFO, chorus / vibrato modes |
 | `PitchShifter` | delay-line (Doppler) shifter: sawtooth-swept delay, two taps cross-faded sin^2/cos^2, Hermite reads |
 | `Octaver` | two shifter voices (-1 / +1 octave) + dry |
 | `Tuner` | YIN pitch detection (FFT difference function, cumulative-mean normalisation, parabolic interpolation) -> note + cents; passes audio or mutes |
 | `Looper` | record / overdub / play / stop / clear state machine on the exact sample; start/end quantised to beats or bars; 2 ms seam fade; overdub feedback |
-| `Buffer` | DC-blocking high-pass + gentle high shelf (HF restore) + optional tanh warmth |
-| `DIBox` | passes audio through and publishes a tap (`board.taps()`, `render(..., return_taps=True)`) for a clean DI / re-amping or a second output |
 
 Notes: the pitch shifter is a time-domain design, so it flutters on low notes with short windows and smears with long
 ones (`window_ms`); at `semitones=0` the two taps form a fixed comb, so bypass it instead of using 0 st.  The tuner reads
 `.note`, `.cents`, `.frequency`, `.confidence` (or `.info()`).  Drive the looper with
 `("param", "lp", "state", "record" | "play" | "overdub" | "stop" | "clear")`.
 
-Building blocks in `pedalboard/dsp/`: `biquad`, `svf`, `delayline`, `oversample` (polyphase 2x), `envelope`, `fft_conv`, `ir_synth`, `shapers`, `modulation` (all-pass cascade, pitch shifter).
+Building blocks in `pedalboard/dsp/`: `biquad`, `delayline`, `oversample` (polyphase 2x), `envelope`, `fft_conv`, `ir_synth`, `shapers`, `modulation` (all-pass cascade, pitch shifter).
 
 ## Real-time (`pedalboard/realtime.py`)
 

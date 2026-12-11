@@ -226,15 +226,6 @@ class Board:
             self._old = None
         return out
 
-    # ---- DI taps --------------------------------------------------------
-    def di_boxes(self):
-        from .pedals.di import DIBox
-        return [p for p in _walk(self.pedals) if isinstance(p, DIBox)]
-
-    def taps(self):
-        """{name: last tapped block (channels, n)} for every DIBox on the board."""
-        return {p.name: p.tap for p in self.di_boxes()}
-
     # ---- presets --------------------------------------------------------
     def to_dict(self):
         return {"version": 1, "pedals": [pedal_to_dict(p) for p in self.pedals]}

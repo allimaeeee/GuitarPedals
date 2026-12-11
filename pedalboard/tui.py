@@ -42,7 +42,7 @@ N_LEVELS = 16
 RAMP_256 = [16, 17, 53, 89, 125, 161, 197, 203, 209, 215, 221, 227, 228, 229, 230, 231]   # black -> purple -> orange -> white
 
 EFFECT_ORDER = ["Gain", "Overdrive", "Fuzz", "Distortion", "Amp", "Delay", "Chorus", "Phaser", "Univibe", "Reverb", "PitchShifter", "Octaver", "Tuner", "Looper"]
-SPECIAL_NAMES = {"EQ": "EQ", "DIBox": "DI Box"}
+SPECIAL_NAMES = {}
 
 CONNECT_TEXT = [
     "1. Plug the USB audio interface into the Mac.",

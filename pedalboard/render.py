@@ -26,24 +26,18 @@ def array_to_audio(arr, sr):
     return pq.Audio(np.ascontiguousarray(np.asarray(arr).T, dtype=np.float32), int(sr))
 
 
-def render(board, audio_in, sr, events=(), block=512, tail_sec=0.0, return_taps=False):
+def render(board, audio_in, sr, events=(), block=512, tail_sec=0.0):
     """Render ``audio_in`` through ``board`` -> float32 (channels_out, n).
 
     events: list of (time_sec, action), action being one of
       ("param", pedal, param, value) | ("order", [names]) | ("state", dict)
       | ("bypass", name, bool)
-
-    With ``return_taps=True`` returns ``(out, {di_box_name: float32 (channels, n)})``
-    -- the recordings of every DIBox on the board (the second output).
     """
     x = audio_to_array(audio_in)
     if tail_sec > 0:
         x = np.concatenate([x, np.zeros((x.shape[0], int(round(tail_sec * sr))))], axis=1)
     C, N = x.shape
     board.prepare(sr, block, C)
-    if return_taps:
-        for d in board.di_boxes():
-            d.start_recording()
     evs = sorted(((int(round(t * sr)), a) for t, a in events), key=lambda e: e[0])
     out = np.zeros((board.out_channels, N), dtype=np.float32)
     pos, ei = 0, 0
@@ -57,8 +51,6 @@ def render(board, audio_in, sr, events=(), block=512, tail_sec=0.0, return_taps=
         y = board.process(x[:, pos:stop])
         out[:, pos:stop] = y
         pos = stop
-    if return_taps:
-        return out, {d.name: d.recording() for d in board.di_boxes()}
     return out
 
 

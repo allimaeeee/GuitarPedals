@@ -2,34 +2,6 @@
   "version": 1,
   "pedals": [
     {
-      "type": "NoiseGate",
-      "name": "gate",
-      "bypass": false,
-      "params": {
-        "threshold_db": -58.0,
-        "hysteresis_db": 4.0,
-        "attack_ms": 1.0,
-        "hold_ms": 50.0,
-        "release_ms": 100.0,
-        "range_db": -80.0
-      }
-    },
-    {
-      "type": "Compressor",
-      "name": "comp",
-      "bypass": false,
-      "params": {
-        "threshold_db": -20.0,
-        "ratio": 2.5,
-        "attack_ms": 10.0,
-        "release_ms": 120.0,
-        "knee_db": 6.0,
-        "makeup_db": 2.0,
-        "mix": 1.0,
-        "detector": "rms"
-      }
-    },
-    {
       "type": "Overdrive",
       "name": "od",
       "bypass": false,
@@ -52,17 +24,7 @@
         "presence": 0.5,
         "sag": 0.4,
         "master_db": -6.0,
-        "cab": "off"
-      }
-    },
-    {
-      "type": "Cab",
-      "name": "cab",
-      "bypass": false,
-      "params": {
-        "voicing": "4x12",
-        "brightness": 0.0,
-        "mix": 1.0
+        "cab": "4x12"
       }
     },
     {

@@ -2,34 +2,6 @@
   "version": 1,
   "pedals": [
     {
-      "type": "NoiseGate",
-      "name": "gate",
-      "bypass": false,
-      "params": {
-        "threshold_db": -62.0,
-        "hysteresis_db": 4.0,
-        "attack_ms": 1.0,
-        "hold_ms": 50.0,
-        "release_ms": 100.0,
-        "range_db": -80.0
-      }
-    },
-    {
-      "type": "Compressor",
-      "name": "comp",
-      "bypass": false,
-      "params": {
-        "threshold_db": -24.0,
-        "ratio": 3.0,
-        "attack_ms": 15.0,
-        "release_ms": 150.0,
-        "knee_db": 6.0,
-        "makeup_db": 3.0,
-        "mix": 1.0,
-        "detector": "rms"
-      }
-    },
-    {
       "type": "Amp",
       "name": "amp",
       "bypass": false,
@@ -41,37 +13,7 @@
         "presence": 0.4,
         "sag": 0.2,
         "master_db": -4.0,
-        "cab": "off"
-      }
-    },
-    {
-      "type": "Cab",
-      "name": "cab",
-      "bypass": false,
-      "params": {
-        "voicing": "2x12",
-        "brightness": 0.0,
-        "mix": 1.0
-      }
-    },
-    {
-      "type": "EQ",
-      "name": "eq",
-      "bypass": false,
-      "params": {
-        "ls_freq": 100.0,
-        "ls_gain": 0.0,
-        "b1_freq": 300.0,
-        "b1_gain": 0.0,
-        "b1_q": 1.0,
-        "b2_freq": 2500.0,
-        "b2_gain": 1.5,
-        "b2_q": 1.0,
-        "b3_freq": 3500.0,
-        "b3_gain": 0.0,
-        "b3_q": 1.0,
-        "hs_freq": 7000.0,
-        "hs_gain": -2.0
+        "cab": "2x12"
       }
     },
     {

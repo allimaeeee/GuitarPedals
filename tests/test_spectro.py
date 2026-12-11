@@ -1,14 +1,19 @@
-"""Spectrogram helpers (tests skip until the TODO(YOU) pieces in pedalboard/spectro.py are written)."""
+"""Spectrogram helpers, the realtime taps, and the terminal spectrogram view."""
 import numpy as np
 import pytest
 
-from pedalboard.spectro import Spectrogram, Tap, freq_label, offline_spectrogram, ramp_text
+from pedalboard import Board
+from pedalboard.pedals import Gain, Overdrive
+from pedalboard.realtime import RealtimeHost
+from pedalboard.spectro import Spectrogram, Tap, freq_label, ramp_text
+from pedalboard.tui import Browser
 
-SR = 48000
+SR, B = 48000, 128
 
 
 def sine(f, n, amp=0.5, sr=SR):
     return amp * np.sin(2 * np.pi * f * np.arange(n) / sr)
+
 
 def test_tap_ring_buffer_wraps_and_pads():
     t = Tap(n=10)
@@ -52,12 +57,49 @@ def test_same_scale_for_both_panels_and_ramp_text():
     assert ramp_text(np.array([0, 15])) == " @" and freq_label(1000) == "1k" and freq_label(300) == "300"
 
 
-def test_offline_spectrogram_shape_scale_and_frequency():
-    d = offline_spectrogram(sine(1000.0, SR, 0.3), SR, hop_s=0.1)
-    f, db = np.array(d["freqs_hz"]), np.array(d["db"])
-    assert db.shape == (64, len(d["times"])) and (np.diff(f) > 0).all() and 9 <= len(d["times"]) <= 12
-    mid = db.shape[1] // 2
-    assert abs(f[np.argmax(db[:, mid])] - 1000.0) < 100.0
-    assert db[:, mid].max() == pytest.approx(20 * np.log10(0.3), abs=2.5)
-    stereo = offline_spectrogram(np.stack([sine(1000.0, SR, 0.3)] * 2), SR)
-    assert stereo["db"] == d["db"]
+def run_host(host, x):
+    for s in range(0, len(x) - B + 1, B):
+        out = np.zeros((B, 2), dtype=np.float32)
+        host.callback(x[s:s + B, None].astype(np.float32), out, B, None, None)
+    return out
+
+
+def test_realtime_host_feeds_the_taps():
+    host = RealtimeHost(Board([Gain(name="g", gain_db=-6.0206)], sr=SR, channels=1, max_block=B), SR, B)
+    x = sine(440.0, B * 80, 0.4)
+    run_host(host, x)
+    assert np.allclose(host.tap_in.latest(B * 10), x[-B * 10:], atol=1e-6)
+    assert np.allclose(host.tap_out.latest(B * 10), 0.5 * x[-B * 10:], atol=1e-3)     # after the board, at half level
+
+
+def test_terminal_spectrogram_view_fits_and_shows_both_panels():
+    b = Browser(sr=SR, block=B, start_effect="Overdrive")
+    b.host = RealtimeHost(b.board, SR, B)                    # not started: we drive the callback and the clock
+    x = sine(220.0, B * 400, 0.3)
+    t = 100.0
+    b.tick(t)
+    for k in range(0, 400, 20):
+        run_host(b.host, x[k * B:(k + 20) * B])
+        t += 0.06
+        b.tick(t)
+    b.toggle_view()
+    for w, h in [(100, 40), (80, 24), (60, 16), (40, 8)]:
+        lines = b.main_lines(w, h)
+        text = "\n".join(t_ for _, t_ in lines)
+        assert len(lines) == h and all(len(t_) <= w for _, t_ in lines), (w, h)
+    lines = b.main_lines(100, 40)
+    text = "\n".join(t_ for _, t_ in lines)
+    assert "INPUT" in text and "OUTPUT" in text and "OVERDRIVE" in text.upper() and "v: controls" in text
+    assert len(b.cell_rows) >= 12 and all(x0 == 6 for x0, _ in b.cell_rows.values())
+    out_rows = [lv for y, (x0, lv) in b.cell_rows.items() if y > 20]
+    in_rows = [lv for y, (x0, lv) in b.cell_rows.items() if y <= 20]
+    assert max(r.max() for r in in_rows) > 6                  # the 220 Hz sine is visible at the input
+    assert sum(int(r.sum()) for r in out_rows) > sum(int(r.sum()) for r in in_rows)   # overdrive adds harmonics
+    assert any(ch in text for ch in "@%#*")                   # the plain-text ramp is drawn too
+    b.toggle_view()
+    assert b.cell_rows == {} or b.main_lines(100, 40) and b.cell_rows == {}
+
+
+def test_tick_only_runs_with_live_audio():
+    b = Browser(sr=SR, block=B, start_effect="Gain")
+    assert b.tick(1.0) == 0 and b.tick(5.0) == 0

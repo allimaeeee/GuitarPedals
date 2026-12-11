@@ -1,0 +1,14 @@
+{
+  "command": "dev",
+  "root": "/Users/allisondayton/personalprojects/GuitarPedals/run",
+  "configFile": null,
+  "mode": "development",
+  "pid": 4111,
+  "startTime": "darwin:Thu Dec  3 04:48:45 2026",
+  "urls": {
+    "local": [
+      "http://localhost:5173/"
+    ],
+    "network": []
+  }
+}

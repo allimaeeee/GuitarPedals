@@ -2,19 +2,6 @@
   "version": 1,
   "pedals": [
     {
-      "type": "NoiseGate",
-      "name": "gate",
-      "bypass": false,
-      "params": {
-        "threshold_db": -55.0,
-        "hysteresis_db": 4.0,
-        "attack_ms": 1.0,
-        "hold_ms": 80.0,
-        "release_ms": 100.0,
-        "range_db": -80.0
-      }
-    },
-    {
       "type": "Fuzz",
       "name": "fuzz",
       "bypass": false,
@@ -38,17 +25,7 @@
         "presence": 0.45,
         "sag": 0.5,
         "master_db": -8.0,
-        "cab": "off"
-      }
-    },
-    {
-      "type": "Cab",
-      "name": "cab",
-      "bypass": false,
-      "params": {
-        "voicing": "4x12",
-        "brightness": 0.0,
-        "mix": 1.0
+        "cab": "4x12"
       }
     },
     {

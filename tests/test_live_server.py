@@ -196,8 +196,6 @@ def test_spectrum_stream(client):
         assert info["type"] == "info" and info["bands"] == len(info["freqs"]) == 64
         assert info["freqs"] == sorted(info["freqs"]) and info["floor_db"] < info["ceil_db"]
         frame = ws.receive_json()
-        if frame["type"] == "error":
-            pytest.skip("TODO(YOU): " + frame["error"])               # the spectrum maths in spectro.py is not written yet
         assert frame["type"] == "frame" and len(frame["in"]) == len(frame["out"]) == 64
         peak = int(np.argmax(frame["in"]))
         assert abs(info["freqs"][peak] - 1000) < 150
