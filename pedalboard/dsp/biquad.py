@@ -37,6 +37,8 @@ def rbj(kind, f0, sr, q=0.7071, gain_db=0.0):
     cw, sw = np.cos(w0), np.sin(w0)
     alpha = sw / (2.0 * q)
     A = 10.0 ** (gain_db / 40.0)              # amplitude of the shelf / peak (sqrt of the power gain)
+    # DIFFERS from pedalboard2/: pedalboard2 writes the constants for bandpass/notch as `1 + 0 * cw` and `0 * cw` instead of a ones array.
+    # Same coefficients.
     one = np.ones_like(cw)
     if kind == "lowpass":
         b0, b1, b2 = (1 - cw) / 2, 1 - cw, (1 - cw) / 2

@@ -42,6 +42,7 @@ def _cab(sr, voicing, brightness):
 
 
 @register
+# DIFFERS from pedalboard2/: identical code; only the module docstring wording differs.
 class Amp(Pedal):
     def _setup(self):
         self.add("gain", 0.4, min=0.0, max=1.0)

@@ -61,6 +61,7 @@ class Spectrogram:
         self.lo = np.searchsorted(self.freqs, self.edges[:-1])                 # first rfft bin of each band
         self.hi = np.searchsorted(self.freqs, self.edges[1:])                  # one past the last bin of each band
         self.hist = np.full((int(history), self.BANDS), self.floor_db)         # (time, band); newest row at the end
+        # DIFFERS from pedalboard2/: pedalboard2 sets window and scale before the band arrays (same values).
         self.window = np.hanning(self.nfft)                                    # Hann window (as in the coursework)
         self.scale = 2.0 / self.window.sum()                                   # a sine of amplitude A peaks at A
 
@@ -74,6 +75,7 @@ class Spectrogram:
             x = np.concatenate([np.zeros(self.nfft - len(x)), x])
         mag = np.abs(np.fft.rfft(x * self.window)) * self.scale        # windowed spectrum, scaled to amplitude
         power = mag * mag
+        # DIFFERS from pedalboard2/: pedalboard2 uses a list comprehension plus one vectorised np.interp for narrow bands. Same result.
         peak = np.zeros(self.BANDS)
         for b in range(self.BANDS):
             if self.hi[b] > self.lo[b]:
@@ -87,6 +89,7 @@ class Spectrogram:
         self.hist[:-1] = self.hist[1:]
         self.hist[-1] = self.column(samples)
 
+    # DIFFERS from pedalboard2/: pedalboard2 has no _groups helper: grid() and row_freqs() each compute the band edges themselves.
     def _groups(self, rows):
         """Band index boundaries for ``rows`` groups of bands (each group has at least one band)."""
         rows = max(int(rows), 1)

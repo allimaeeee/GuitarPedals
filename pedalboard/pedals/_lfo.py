@@ -9,6 +9,7 @@ import numpy as np
 from ._sync import division_hz
 
 
+# DIFFERS from pedalboard2/: same code; pedalboard2 has a shorter docstring (no coursework references).
 class LFO:
     def __init__(self):
         self.phase = 0.0

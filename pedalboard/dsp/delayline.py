@@ -35,6 +35,7 @@ def read_hermite(row, wpos, d, mask):
 
 
 @jit
+# DIFFERS from pedalboard2/: identical algorithm; pedalboard2 has shorter docstrings.
 def modulated_delay_kernel(x, buf, wpos, d, y):
     """Feed-forward modulated delay (for the Chorus): y[c,i] = x delayed by d[c,i] samples.
 

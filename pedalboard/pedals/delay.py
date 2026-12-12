@@ -18,6 +18,7 @@ MAX_MS = 2000.0
 
 
 @register
+# DIFFERS from pedalboard2/: identical code; pedalboard2 has a different (shorter) docstring and fewer comments.
 class Delay(Pedal):
     def __init__(self, name=None, stereo=True, **params):
         self.stereo = bool(stereo)

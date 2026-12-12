@@ -53,10 +53,13 @@ from .core import REGISTRY
 from .realtime import RealtimeHost, list_devices, list_presets, load_board, warmup
 from .spectro import Spectrogram
 
+# Seconds between spectrum frames sent to the page (20 per second).
 SPECTRUM_INTERVAL_S = 0.05
+# Web pages allowed to call this server (CORS). Override with the LIVE_ORIGINS environment variable.
 DEFAULT_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://localhost:8080"
 
 
+# numpy numbers are not JSON serialisable; convert them to plain Python numbers.
 def _plain(v):
     """JSON-safe copy of a parameter value (numpy scalars -> python)."""
     if isinstance(v, (np.generic,)):
@@ -64,6 +67,7 @@ def _plain(v):
     return v
 
 
+# Describe a parameter for the web UI: current value, default, range, unit, log scale, choices.
 def _param_dict(p):
     return {"name": p.name, "value": _plain(p.value), "default": _plain(p.default),
             "min": None if p.min is None else float(p.min), "max": None if p.max is None else float(p.max),
@@ -71,6 +75,7 @@ def _param_dict(p):
             **({"choices": [_plain(c) for c in p.choices]} if p.choices is not None else {})}
 
 
+# Describe a pedal (and any Parallel branches) as nested dicts for the page to draw knobs from.
 def _pedal_dict(p):
     d = {"name": p.name, "type": type(p).__name__, "bypass": bool(p.bypass),
          "params": [_param_dict(q) for q in p.params.values()]}
@@ -79,6 +84,7 @@ def _pedal_dict(p):
     return d
 
 
+# Request bodies: pydantic validates their shape before any handler runs.
 class ParamIn(BaseModel):
     pedal: str
     param: str
@@ -107,6 +113,7 @@ class OrderIn(BaseModel):
     order: list[str]
 
 
+# List every pedal type with default params and a one-line summary (the first line of its module docstring).
 def pedal_catalogue():
     """Every pedal type that can be added, with its parameters (the live board's own Param objects at their defaults)."""
     out = []
@@ -123,34 +130,41 @@ def pedal_catalogue():
     return out
 
 
+# All pedal names including those nested in Parallel branches.
 def _all_names(board):
     from .board import _walk
     return [p.name for p in _walk(board.pedals)]
 
 
+# The logic behind the endpoints, independent of HTTP so it can be tested directly.
 class LiveControl:
     """Validates browser commands and hands them to the host.  ``board`` is the board the page is looking at."""
 
     def __init__(self, host, preset="clean"):
         self.host, self.preset, self.board = host, preset, host.board
+        # Preset/board swaps are slow (build + warm-up), so only one runs at a time.
         self.lock = threading.Lock()              # serialises preset swaps; knob changes need no lock (queue)
 
     @property
+    # True when a real audio stream is running.
     def audio(self):
         return self.host.stream is not None
 
+    # With a stream, queue the event for the audio thread; without one, apply it directly (nothing else is using the board).
     def _send(self, event):
         if self.audio:
             self.host.submit(event)               # applied at the start of the next audio callback
         else:
             self.board.apply_event(event)         # no stream running: nothing else touches the board
 
+    # Look up a pedal by name or raise a helpful KeyError.
     def _pedal(self, name):
         p = self.board.find(name)
         if p is None:
             raise KeyError(f"no pedal named {name!r}; pedals: {self.board.names}")
         return p
 
+    # Validate the parameter and value (numbers clamped, choices checked) before queuing the change.
     def set_param(self, pedal, param, value):
         p = self._pedal(pedal)
         if param not in p.params:
@@ -162,10 +176,12 @@ class LiveControl:
         self._send(("param", pedal, param, value))
         return _plain(value)
 
+    # Turn a pedal on or off.
     def set_bypass(self, pedal, flag):
         self._pedal(pedal)
         self._send(("bypass", pedal, bool(flag)))
 
+    # Warm up the new board off the audio thread, then hand it to the callback for a cross-faded swap.
     def _install(self, new, preset):
         """Warm up ``new`` and swap it in (cross-faded by the callback).  Caller holds the lock."""
         warmup(new, self.host.block)
@@ -175,16 +191,19 @@ class LiveControl:
             self.host.board = new
         self.board, self.preset = new, preset
 
+    # Swap in a bundled preset.
     def load_preset(self, name):
         if name not in list_presets():
             raise KeyError(f"no preset {name!r}; presets: {list_presets()}")
         with self.lock:
             self._install(load_board(name, self.host.sr, self.host.block), name)
 
+    # Rebuild the board from a modified dict (used by add and remove).
     def _rebuild(self, d):
         with self.lock:
             self._install(Board.from_dict(d, sr=self.host.sr, max_block=self.host.block, channels=1), "")
 
+    # Choose an unused name (type, type2, type3 ...), insert the new pedal at the index, and rebuild.
     def add_pedal(self, type_, index=None):
         if type_ == "Parallel" or type_ not in REGISTRY:
             raise KeyError(f"no pedal type {type_!r}; types: {[t['type'] for t in pedal_catalogue()]}")
@@ -198,6 +217,7 @@ class LiveControl:
         self._rebuild(d)
         return name
 
+    # Only top-level pedals can be removed.
     def remove_pedal(self, name):
         self._pedal(name)
         d = self.board.to_dict()
@@ -207,14 +227,17 @@ class LiveControl:
         d["pedals"] = keep
         self._rebuild(d)
 
+    # Re-route using the board's own click-free reorder.
     def set_order(self, order):
         if sorted(order) != sorted(self.board.names):
             raise ValueError(f"order must be a permutation of {self.board.names}")
         self._send(("order", list(order)))
 
+    # Everything the page needs to draw the current board.
     def board_json(self):
         return {"preset": self.preset, "pedals": [_pedal_dict(p) for p in self.board.pedals]}
 
+    # Audio callback health numbers (load, xruns, errors) for the page's status display.
     def status(self):
         s, h = self.host.stats, self.host
         n = max(s.callbacks, 1)
@@ -223,16 +246,19 @@ class LiveControl:
                 "max_load_pct": 100 * s.max_load, "over_budget": s.over_budget, "xruns": s.xruns,
                 "errors": s.errors, "last_error": h.last_error}
 
+    # Sent once per spectrum connection: band centre frequencies and the dB scale.
     def spectrum_info(self, spec):
         return {"type": "info", "bands": spec.BANDS, "freqs": [round(float(f), 1) for f in spec.centers],
                 "floor_db": spec.floor_db, "ceil_db": spec.ceil_db, "interval_ms": int(SPECTRUM_INTERVAL_S * 1000)}
 
+    # One frame: band levels of the audio going in and of what comes out.
     def spectrum_frame(self, spec):
         """Band levels (dB) of the last ``nfft`` samples of the input tap and of the output tap."""
         a = spec.column(self.host.tap_in.latest(spec.nfft))
         b = spec.column(self.host.tap_out.latest(spec.nfft))
         return {"type": "frame", "in": np.round(a, 1).tolist(), "out": np.round(b, 1).tolist()}
 
+    # Process one WebSocket message and build the reply; errors are reported, not raised.
     def handle(self, msg):
         """One WebSocket message -> reply dict."""
         try:
@@ -247,8 +273,10 @@ class LiveControl:
             return {"ok": False, "error": str(e.args[0] if isinstance(e, KeyError) and e.args else e)}
 
 
+# Build the FastAPI app. CORS is limited to the allowed origins; allow_private_network lets an https page call localhost in Chrome.
 def create_app(host, preset="clean", origins=None):
     ctl = LiveControl(host, preset)
+    # DIFFERS from pedalboard/: only the module path (pedalboard.live_server) and the app title; the endpoints are the same.
     app = FastAPI(title="pedalboard2 live control", version="1.0")
     origins = origins if origins is not None else [o.strip() for o in
                                                    os.getenv("LIVE_ORIGINS", DEFAULT_ORIGINS).split(",") if o.strip()]
@@ -256,10 +284,12 @@ def create_app(host, preset="clean", origins=None):
                        allow_private_network=True)     # Chrome's preflight for an https page calling localhost
     app.state.control = ctl
 
+    # Map errors to HTTP codes: unknown name -> 404, bad value -> 422.
     def bad(e):
         code = 404 if isinstance(e, KeyError) else 422
         return HTTPException(code, str(e.args[0] if isinstance(e, KeyError) and e.args else e))
 
+    # Plain HTTP endpoints. They return the new board layout after anything that changes it.
     @app.get("/live/health")
     def health():
         return {"ok": True, "audio": ctl.audio, "sr": host.sr, "block": host.block, "preset": ctl.preset}
@@ -327,6 +357,7 @@ def create_app(host, preset="clean", origins=None):
             raise bad(e)
         return {"ok": True}
 
+    # WebSocket for knob dragging: much lower overhead than one POST per movement.
     @app.websocket("/live/ws")
     async def ws(sock: WebSocket):
         await sock.accept()
@@ -336,6 +367,7 @@ def create_app(host, preset="clean", origins=None):
         except WebSocketDisconnect:
             pass
 
+    # WebSocket that streams spectrum frames at a fixed rate until the page disconnects.
     @app.websocket("/live/spectrum")
     async def spectrum(sock: WebSocket):
         await sock.accept()
@@ -345,7 +377,7 @@ def create_app(host, preset="clean", origins=None):
             while True:
                 try:
                     frame = ctl.spectrum_frame(spec)
-                except NotImplementedError as e:          # the spectrum maths is still a TODO(YOU) stub
+                except NotImplementedError as e:          # the spectrum code is not available
                     await sock.send_json({"type": "error", "error": str(e)})
                     await sock.close()
                     return
@@ -357,6 +389,7 @@ def create_app(host, preset="clean", origins=None):
     return app
 
 
+# Create the audio host: no sound card with --no-audio, otherwise open the devices (default sample rate = the output's).
 def build_host(args):
     if args.no_audio:
         sr = args.rate or 48000
@@ -370,6 +403,7 @@ def build_host(args):
     return host.start()
 
 
+# Command-line entry point; checks for uvicorn / websockets, then serves on localhost only (there is no login).
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--list-devices", action="store_true")

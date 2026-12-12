@@ -104,11 +104,14 @@ class Browser:
         self.spec_todo = ""          # set by run() when a spectrogram TODO(YOU) piece is not written yet
         self._last_tick = None
         self._new_spectra()
+        # DIFFERS from pedalboard2/: pedalboard2 has no self.todo / _build(): all its pedals are implemented, so it builds the board directly.
+        # (The TODO(YOU) wording in this file is left over from the stub phase; no stubs remain.)
         self.todo = ""               # message when the selected pedal's TODO(YOU) code is not written yet
         self.board = self._build()
 
     strict = False    # tests set True so an unwritten piece raises (-> skipped) instead of falling back
 
+    # DIFFERS from pedalboard2/: pedalboard2 calls _make_board() and warmup() directly; there is no pass-through fallback.
     def _build(self):
         """The board for the current selection, warmed up.  If it needs a pedal whose TODO(YOU) code is not
         written yet, fall back to a pass-through Gain so the UI keeps working, and remember why in self.todo."""
@@ -392,6 +395,7 @@ class Browser:
     def main_lines(self, width, height):
         """-> [(style, text)] for the main screen (header, name, description, params, strip, keys)."""
         self.cell_rows = {}
+        # DIFFERS from pedalboard2/: pedalboard2 returns _spectrum_lines(...) without the try/except NotImplementedError.
         if self.view == "spectrum":
             try:
                 return self._spectrum_lines(width, height)
@@ -405,6 +409,7 @@ class Browser:
         ped = self.current()
         pos, total = self.position
         mode = "SINGLE PEDAL" if self.mode == "pedal" else f"PRESET BOARD: {self.preset}"
+        # DIFFERS from pedalboard2/: pedalboard2 always describes type(ped), the pedal that is actually running.
         summary, body = describe(self.effects[self.eidx][1] if self.mode == "pedal" else type(ped))
         lines = [("title", f" PEDALBOARD   mode: {mode}"[:width]),
                  ("dim", self.status_line()[:width]),

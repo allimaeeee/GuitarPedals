@@ -27,6 +27,7 @@ def allpass_coeff(f, sr):
 
 
 @jit
+# DIFFERS from pedalboard2/: identical algorithm; pedalboard2 names the stage output `yv`.
 def allpass_cascade_kernel(x, a, nst, fb, z, last, y):
     """Run nst first-order all-pass stages in series (phaser).
 

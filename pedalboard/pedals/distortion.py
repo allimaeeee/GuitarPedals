@@ -24,12 +24,14 @@ from ._drive import DrivePedal
 
 @register
 class Distortion(DrivePedal):
+    # mode picks the voicing; gain/tone/level are the usual controls.
     def _setup(self):
         self.add("mode", "vintage", choices=["vintage", "modern"])
         self.add("gain", 0.5, min=0.0, max=1.0)
         self.add("tone", 0.5, min=0.0, max=1.0)
         self.add("level_db", -3.0, min=-30.0, max=18.0, unit="dB")
 
+    # Filters for both voicings are allocated up front; the inter-stage ones run at 2x sr because they sit inside the oversampled region.
     def _prepare_drive(self):
         C, sr = self.nch, self.sr
         self.pre_v = BiquadChain(["highpass", "peaking"], sr, C)
@@ -42,11 +44,13 @@ class Distortion(DrivePedal):
         for c in (self.pre_v, self.pre_m, self.inter_v, self.inter_m, self.post_m):
             c.reset()
 
+    # Gain maps 0..1 to 0..30 dB. The tone value is read once per block (collapsed) because it only sets a filter cutoff.
     def _process(self, x, n):
         P = self.params
         y = self._out[:, :n]
         g = np.power(10.0, P["gain"].tick(n) * 30.0 / 20.0)
         tone = P["tone"].tick(n, True)
+        # vintage: soft diode clip -> low-pass -> tanh.
         if P["mode"].value == "vintage":
             self.pre_v.run(x, y, [100.0, 1200.0], [0.7, 0.8], [0.0, 3.0])
             y *= g
@@ -56,6 +60,7 @@ class Distortion(DrivePedal):
             u = np.tanh(3.0 * u)
             y[:] = self.os.down(u)
             fc = 1500.0 * np.power(6.0, tone)
+        # modern: tight pre-EQ -> tanh -> high-pass -> harder tanh + hard clip -> post-EQ with a mid scoop.
         else:
             self.pre_m.run(x, y, 150.0, 0.7071)
             y *= g * 2.0

@@ -14,6 +14,7 @@ def soft_tanh(u):
     return np.tanh(u)
 
 
+# DIFFERS from pedalboard2/: pedalboard2 writes this as one np.where expression; same output.
 def asym_tanh(u, a=1.3):
     """Asymmetric tube-like curve: same slope at 0, but the negative half saturates later
     (at -a) than the positive half (at +1).  Asymmetry adds even harmonics and a DC offset (the drive

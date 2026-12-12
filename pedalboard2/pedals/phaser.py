@@ -19,7 +19,9 @@ from ._sync import DIVISIONS
 
 
 @register
+# DIFFERS from pedalboard/: identical code; pedalboard/ has more comments and a docstring that points to the coursework.
 class Phaser(Pedal):
+    # freq_min/freq_max = sweep range of the all-pass break frequency; stages = number of all-pass sections (2 per notch).
     def _setup(self):
         self.add("rate", 0.5, min=0.02, max=10.0, unit="Hz")
         self.add("depth", 0.8, min=0.0, max=1.0)
@@ -33,26 +35,34 @@ class Phaser(Pedal):
         self.add("bpm", 120.0, min=30.0, max=300.0, unit="bpm")
         self.add("division", "1/2", choices=DIVISIONS)
 
+    # _A holds the all-pass coefficient for every stage and sample (all stages share one value here).
     def _prepare(self):
         self.lfo = LFO()
         self._A = np.zeros((8, self.max_block))
 
+    # z = per-stage filter state, last = the previous output (needed for feedback).
     def _reset(self):
         self.lfo.reset()
         self.z = np.zeros((self.nch, 8))
         self.last = np.zeros(self.nch)
 
+    # LFO -> sweep position 0..1 (depth narrows the sweep around the middle).
     def _process(self, x, n):
         P = self.params
         ph = self.lfo.advance(rate_from_params(P, n), self.sr)
         pos = 0.5 + 0.5 * P["depth"].tick(n) * wave(ph, P["wave"].value)
+        # Sweep exponentially between fmin and fmax (equal musical distance per step); keep fmax a bit above fmin.
         fmin = P["freq_min"].tick(n)
         fmax = np.maximum(P["freq_max"].tick(n), fmin * 1.01)
+        # Break frequency -> coefficient, one per sample.
         a = allpass_coeff(fmin * np.power(fmax / fmin, pos), self.sr)
         A = self._A[:, :n]
+        # Same coefficient for every stage.
         A[:] = a
         out = self._out[:, :n]
+        # Run the all-pass cascade with feedback.
         allpass_cascade_kernel(x, A, int(P["stages"].value), P["feedback"].tick(n, True), self.z, self.last, out)
+        # Blend dry and shifted signal; the notches appear where the two cancel.
         mix = P["mix"].tick(n)
         out *= mix
         out += x * (1.0 - mix)

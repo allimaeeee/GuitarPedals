@@ -15,6 +15,7 @@ from ._sync import DIVISIONS
 
 
 @register
+# DIFFERS from pedalboard2/: identical code; pedalboard2 has a different docstring and fewer comments.
 class Phaser(Pedal):
     def _setup(self):
         self.add("rate", 0.5, min=0.02, max=10.0, unit="Hz")

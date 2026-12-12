@@ -281,6 +281,7 @@ def bench_compare(blocks=(128, 256), seconds=6.0, fallback_seconds=1.0):
     _print_rows(rows)
     print(f"pure-Python fallback, PEDALBOARD_NO_NUMBA=1 ({fallback_seconds:.0f} s of audio per case):")
     env = dict(os.environ, PEDALBOARD_NO_NUMBA="1")
+    # DIFFERS from pedalboard2/: only the module path (pedalboard2.realtime) here and in the usage text.
     cmd = [sys.executable, "-m", "pedalboard.realtime", "--bench-json", "--bench-seconds", str(fallback_seconds),
            "--block", ",".join(map(str, blocks))]
     r = subprocess.run(cmd, env=env, capture_output=True, text=True)

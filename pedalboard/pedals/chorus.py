@@ -28,6 +28,7 @@ class Chorus(Pedal):
 
     def _prepare(self):
         self.buf = np.zeros((self.nch, pow2_at_least(int(0.05 * self.sr))))   # 50 ms of delay line
+        # DIFFERS from pedalboard2/: pedalboard2 does not use the LFO class here: it keeps a bare self._phase accumulator and calls np.sin directly.
         self.lfo = LFO()
         self._wet = np.zeros((self.nch, self.max_block))
         self._d = np.zeros((self.nch, self.max_block))
@@ -43,6 +44,7 @@ class Chorus(Pedal):
         depth = P["depth_ms"].tick(n)
         base = P["delay_ms"].tick(n)
         d = self._d[:, :n]
+        # DIFFERS from pedalboard2/: pedalboard2 fills both channels at once with np.sin(2*pi*ph) and np.sin(2*pi*(ph + off)). Same result.
         for c in range(self.nch):
             off = 0.5 * P["spread"].value if c == 1 else 0.0       # right channel's LFO is shifted
             d[c] = base + depth * wave(ph + off, "sine")           # delay in ms

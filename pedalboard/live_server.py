@@ -249,6 +249,7 @@ class LiveControl:
 
 def create_app(host, preset="clean", origins=None):
     ctl = LiveControl(host, preset)
+    # DIFFERS from pedalboard2/: only the module path (pedalboard2.live_server) and the app title; the endpoints are the same.
     app = FastAPI(title="pedalboard live control", version="1.0")
     origins = origins if origins is not None else [o.strip() for o in
                                                    os.getenv("LIVE_ORIGINS", DEFAULT_ORIGINS).split(",") if o.strip()]

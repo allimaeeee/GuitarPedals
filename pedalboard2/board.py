@@ -15,6 +15,7 @@ import numpy as np
 from .core import REGISTRY, Pedal, register
 
 
+# Yield every pedal in a list, descending into the branches of Parallel nodes.
 def _walk(pedals):
     for p in pedals:
         yield p
@@ -23,31 +24,37 @@ def _walk(pedals):
                 yield from _walk(b)
 
 
+# Channel count after running `ch` channels through a chain (some pedals turn mono into stereo).
 def _flow(pedals, ch):
     for p in pedals:
         ch = p.out_channels(ch)
     return ch
 
 
+# Registered so presets can rebuild a Parallel by name, like any pedal.
 @register
 class Parallel(Pedal):
     """Split the input into branches (each a list of pedals) and sum them
     with per-branch gains: wet/dry blends, dual amps, etc.  An empty branch
     is a dry path.  Branch gains are smoothed parameters ``mix0, mix1, ...``."""
 
+    # branches: list of pedal lists; mix: per-branch gains (default: equal split so the sum stays near unity).
     def __init__(self, branches, mix=None, name="parallel"):
         self.branches = [list(b) for b in branches]
         n = len(self.branches)
         self._init_mix = list(mix) if mix is not None else [1.0 / n] * n
         super().__init__(name)
 
+    # One smoothed gain parameter per branch (mix0, mix1, ...).
     def _setup(self):
         for i, m in enumerate(self._init_mix):
             self.add(f"mix{i}", float(m), min=-4.0, max=4.0, smoothing_ms=20.0)
 
+    # The widest branch decides the output channel count.
     def out_channels(self, in_ch):
         return max(_flow(b, in_ch) for b in self.branches)
 
+    # Prepare each branch's pedals in sequence, tracking the channel count as it flows through the chain.
     def _prepare(self):
         for b in self.branches:
             ch = self.in_channels
@@ -61,6 +68,7 @@ class Parallel(Pedal):
             for p in b:
                 p.reset()
 
+    # Run the same input through every branch and sum the results, each scaled by its mix gain.
     def _process(self, x, n):
         acc = self._acc[:, :n]
         acc[:] = 0.0
@@ -71,6 +79,7 @@ class Parallel(Pedal):
             acc += self.params[f"mix{i}"].tick(n) * y
         return acc
 
+    # Look up a pedal by name inside the branches.
     def find(self, name):
         for p in _walk([self]):
             if p is not self and p.name == name:
@@ -78,6 +87,7 @@ class Parallel(Pedal):
         return None
 
 
+# Serialise a pedal (type, name, bypass, param values, branches) to a JSON-friendly dict.
 def pedal_to_dict(p):
     d = {"type": type(p).__name__, "name": p.name, "bypass": p.bypass,
          "params": {k: v.value for k, v in p.params.items()}}
@@ -89,6 +99,7 @@ def pedal_to_dict(p):
     return d
 
 
+# Inverse of pedal_to_dict: look the class up in REGISTRY by its type name and rebuild it.
 def pedal_from_dict(d):
     from . import pedals  # noqa: F401  (registers all pedal classes)
     cls = REGISTRY[d["type"]]
@@ -103,17 +114,20 @@ def pedal_from_dict(d):
     return p
 
 
+# A series chain of pedals. Pedal names must be unique so controls can address them by name.
 class Board:
     def __init__(self, pedals, sr=44100, max_block=512, channels=1):
         self.pedals = list(pedals)
         names = [p.name for p in _walk(self.pedals)]
         if len(set(names)) != len(names):
             raise ValueError(f"pedal names must be unique, got {names}")
+        # _old = frozen copy of the previous pedal order, alive only while cross-fading to a new order.
         self._old = None
         self._xf_pos = self._xf_total = 0
         self.prepare(sr, max_block, channels)
 
     # ---- lifecycle ------------------------------------------------------
+    # (Re)allocate every pedal for this sample rate, block size and channel count.
     def prepare(self, sr, max_block, channels):
         self.sr, self.max_block, self.channels = int(sr), int(max_block), int(channels)
         ch = self.channels
@@ -136,6 +150,7 @@ class Board:
     def names(self):
         return [p.name for p in self.pedals]
 
+    # Search all pedals (including inside Parallel branches) by name.
     def find(self, name):
         for p in _walk(self.pedals):
             if p.name == name:
@@ -143,12 +158,14 @@ class Board:
         raise KeyError(f"no pedal named {name!r}; have {[p.name for p in _walk(self.pedals)]}")
 
     # ---- control --------------------------------------------------------
+    # Control API: all of these address a pedal by name; changes are smoothed or cross-faded by the pedal itself.
     def set_param(self, pedal, param, value):
         self.find(pedal).set_param(param, value)
 
     def set_bypass(self, pedal, flag):
         self.find(pedal).set_bypass(flag)
 
+    # Re-route the chain without clicks: keep a deep copy of the old chain running and fade to the new one.
     def set_order(self, order, crossfade_ms=20.0):
         order = list(order)
         if sorted(order) != sorted(self.names):
@@ -161,6 +178,7 @@ class Board:
         self._xf_pos = 0
         self._xf_total = max(int(crossfade_ms * 1e-3 * self.sr), 1)
 
+    # Apply a whole snapshot at once: params first, then bypass flags, then the order.
     def set_state(self, state, crossfade_ms=20.0):
         """state = {"order": [...], "params": {pedal: {param: v}}, "bypass": {pedal: bool}}"""
         for pn, ps in state.get("params", {}).items():
@@ -171,6 +189,7 @@ class Board:
         if "order" in state:
             self.set_order(state["order"], crossfade_ms)
 
+    # Dispatch one automation event (used by render() and the live host).
     def apply_event(self, action):
         kind = action[0]
         if kind == "param":
@@ -186,11 +205,13 @@ class Board:
 
     # ---- processing -----------------------------------------------------
     @staticmethod
+    # Run x through each pedal in turn.
     def _chain(pedals, x):
         for p in pedals:
             x = p.process(x)
         return x
 
+    # Accept any length: short input is one block, long input is split into max_block chunks.
     def process(self, x):
         x = np.asarray(x)
         if x.dtype != np.float64:
@@ -208,6 +229,7 @@ class Board:
             out[:, s:s + y.shape[1]] = y
         return out
 
+    # Process one block. While re-ordering, run both chains and blend them.
     def _block(self, x):
         y = self._chain(self.pedals, x)
         if self._old is None:
@@ -219,7 +241,9 @@ class Board:
             y = np.broadcast_to(y[:1], (rows, n))
         if yo.shape[0] < rows:
             yo = np.broadcast_to(yo[:1], (rows, n))
+        # pos ramps 0 -> 1 across the cross-fade.
         pos = np.minimum((self._xf_pos + np.arange(1, n + 1)) / self._xf_total, 1.0)
+        # Equal-power blend (cos/sin) keeps loudness constant during the fade.
         out = yo * np.cos(0.5 * np.pi * pos) + y * np.sin(0.5 * np.pi * pos)
         self._xf_pos += n
         if self._xf_pos >= self._xf_total:
@@ -227,6 +251,7 @@ class Board:
         return out
 
     # ---- presets --------------------------------------------------------
+    # Presets are plain JSON: a version number plus the list of pedal dicts.
     def to_dict(self):
         return {"version": 1, "pedals": [pedal_to_dict(p) for p in self.pedals]}
 

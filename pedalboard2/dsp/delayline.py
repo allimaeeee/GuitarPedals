@@ -14,11 +14,13 @@ import numpy as np
 from ._jit import jit
 
 
+# Smallest power of two >= n, so the ring buffer can wrap with a bit-mask instead of modulo.
 def pow2_at_least(n):
     return 1 << int(np.ceil(np.log2(max(int(n), 2))))
 
 
 @jit
+# Cubic Hermite interpolation between the four samples around the read position (f = fractional part).
 def read_hermite(row, wpos, d, mask):
     """Read ``d`` samples behind ``wpos`` (the index of the next write)."""
     p = wpos - d
@@ -35,6 +37,8 @@ def read_hermite(row, wpos, d, mask):
 
 
 @jit
+# Chorus/flanger style read: the delay can change every sample. Reads before writing so d may be small.
+# DIFFERS from pedalboard/: identical algorithm; pedalboard/ has longer docstrings and per-line comments.
 def modulated_delay_kernel(x, buf, wpos, d, y):
     """Feed-forward modulated delay: y[c,i] = delayed x with delay d[c,i].
 
@@ -51,6 +55,7 @@ def modulated_delay_kernel(x, buf, wpos, d, y):
 
 
 @jit
+# Echo core: read the delayed sample, filter it (damping), saturate it, and write it back with the new input.
 def feedback_delay_kernel(x, buf, wpos, d, fb, lpa, lps, pingpong, y):
     """Feedback delay with a one-pole low-pass and a saturator in the loop.
 
@@ -61,16 +66,19 @@ def feedback_delay_kernel(x, buf, wpos, d, fb, lpa, lps, pingpong, y):
     """
     C, n = x.shape
     mask = buf.shape[1] - 1
+    # f = this sample's feedback signal for each channel.
     f = np.zeros(C)
     for i in range(n):
         di = d[i] if d.shape[0] > 1 else d[0]
         fbi = fb[i] if fb.shape[0] > 1 else fb[0]
         ai = lpa[i] if lpa.shape[0] > 1 else lpa[0]
         for c in range(C):
+            # Read the echo, output it, then low-pass it (lpa = damping coefficient) before feeding back.
             w = read_hermite(buf[c], wpos, di, mask)
             y[c, i] = w
             lps[c] = (1.0 - ai) * w + ai * lps[c]
             f[c] = 2.0 * np.tanh(0.5 * fbi * lps[c])
+        # Ping-pong: input goes into the left line and each line feeds the OTHER one, so echoes bounce between sides.
         if pingpong and C == 2:
             xm = 0.5 * (x[0, i] + x[1, i])
             buf[0, wpos & mask] = xm + f[1]

@@ -18,14 +18,17 @@ from ..core import Pedal, register
 from ..dsp.delayline import pow2_at_least
 from ..dsp.modulation import pitch_shift_kernel
 
+# Upper limit for the shifter window; sizes the delay buffer.
 MAX_WINDOW_MS = 120.0
 
 
+# Internal helper: one pitch-shifted 'voice' with its own delay buffer and sweep phase.
 class _Shifter:
     """One shifter voice (own delay line + phase)."""
 
     def __init__(self, sr, channels):
         self.sr = sr
+        # Buffer sized for the longest window (power of two for mask wrapping).
         self.buf = np.zeros((channels, pow2_at_least(int(MAX_WINDOW_MS * 1e-3 * sr) + 16)))
         self.reset()
 
@@ -34,6 +37,7 @@ class _Shifter:
         self.wpos = 0
         self.phase = np.zeros(1)
 
+    # Convert the window from ms to samples, then let the kernel produce the shifted audio.
     def run(self, x, ratio, window_ms, y):
         W = window_ms * self.sr / 1000.0
         self.wpos = pitch_shift_kernel(x, self.buf, self.wpos, ratio, W, self.phase, y)
@@ -41,7 +45,9 @@ class _Shifter:
 
 
 @register
+# One shifted voice mixed with dry. mix=1 gives wet only.
 class PitchShifter(Pedal):
+    # semitones is smoothed (40 ms) so sweeping it glides rather than clicks; window_ms switches (cross-fades) because it changes the buffer geometry.
     def _setup(self):
         self.add("semitones", 12.0, min=-24.0, max=24.0, unit="st", smoothing_ms=40.0)
         self.add("mix", 1.0, min=0.0, max=1.0)
@@ -54,6 +60,7 @@ class PitchShifter(Pedal):
     def _reset(self):
         self.voice.reset()
 
+    # semitones -> speed ratio: each 12 semitones doubles the frequency.
     def _process(self, x, n):
         P = self.params
         ratio = np.power(2.0, P["semitones"].tick(n) / 12.0)
@@ -66,6 +73,7 @@ class PitchShifter(Pedal):
 
 
 @register
+# Two voices (one octave down = ratio 0.5, one up = ratio 2.0) plus the dry signal, each with its own level.
 class Octaver(Pedal):
     def _setup(self):
         self.add("down", 0.7, min=0.0, max=1.0)
@@ -73,6 +81,7 @@ class Octaver(Pedal):
         self.add("dry", 0.7, min=0.0, max=1.0)
         self.add("window_ms", 60.0, min=20.0, max=MAX_WINDOW_MS, unit="ms", switch=True)
 
+    # Fixed ratios as 1-element arrays (the kernel broadcasts a length-1 array).
     def _prepare(self):
         self.vd, self.vu = _Shifter(self.sr, self.nch), _Shifter(self.sr, self.nch)
         self._wd = np.zeros((self.nch, self.max_block))
@@ -84,6 +93,7 @@ class Octaver(Pedal):
         self.vd.reset()
         self.vu.reset()
 
+    # Run both voices, then sum them with their level knobs.
     def _process(self, x, n):
         P = self.params
         W = P["window_ms"].value

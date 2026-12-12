@@ -37,13 +37,18 @@ from .core import REGISTRY
 from .realtime import RealtimeHost, list_presets, load_board, warmup
 from .spectro import Spectrogram, freq_label, ramp_text
 
+# Seconds of audio per spectrogram column.
 HOP = 0.05                 # seconds per spectrogram column
 N_LEVELS = 16
+# xterm-256 colour numbers for the 16 spectrogram levels (quiet -> loud).
 RAMP_256 = [16, 17, 53, 89, 125, 161, 197, 203, 209, 215, 221, 227, 228, 229, 230, 231]   # black -> purple -> orange -> white
 
+# The order pedals appear when browsing.
 EFFECT_ORDER = ["Gain", "Overdrive", "Fuzz", "Distortion", "Amp", "Delay", "Chorus", "Phaser", "Univibe", "Reverb", "PitchShifter", "Octaver", "Tuner", "Looper"]
+# Overrides for display names (empty: names are derived from the class name).
 SPECIAL_NAMES = {}
 
+# Instructions shown on the connect screen.
 CONNECT_TEXT = [
     "1. Plug the USB audio interface into the Mac.",
     "2. Plug the guitar into interface INPUT 1 and set it to INST / Hi-Z (not LINE).",
@@ -55,10 +60,12 @@ CONNECT_TEXT = [
 ]
 
 
+# 'PitchShifter' -> 'Pitch Shifter': insert a space before each inner capital.
 def pretty(class_name):
     return SPECIAL_NAMES.get(class_name) or re.sub(r"(?<!^)(?=[A-Z])", " ", class_name)
 
 
+# sounddevice is optional: None means silent browsing only.
 def _sounddevice():
     try:
         import sounddevice as sd
@@ -67,6 +74,7 @@ def _sounddevice():
         return None
 
 
+# Split a pedal's docstring into a one-line summary and a how-it-works paragraph, stripping markdown.
 def describe(cls):
     """(one-line summary, wrapped 'how it works' paragraph) from a pedal's docstring."""
     import sys
@@ -78,10 +86,12 @@ def describe(cls):
     return summary, body
 
 
+# Short numeric display (3 significant digits).
 def fmt_value(v):
     return f"{v:.3g}" if isinstance(v, float) else str(v)
 
 
+# All UI state and logic, with no curses calls, so it can be unit-tested; run() only draws it.
 class Browser:
     """Pedal browser state machine.  ``host`` is a RealtimeHost, or None for silent browsing."""
 
@@ -92,27 +102,35 @@ class Browser:
         self.host = None
         self.audio_error = ""
         self.msg = ""
+        # Pedal classes available to browse, in display order.
         self.effects = [(n, REGISTRY[n]) for n in EFFECT_ORDER if n in REGISTRY]
         names = [n for n, _ in self.effects]
         self.eidx = names.index(start_effect) if start_effect in names else 0
+        # pedal = audition one effect alone; board = a whole preset chain.
         self.mode = "pedal"          # "pedal" (one effect) or "board" (preset chain)
         self.focus = 0               # index into board.pedals (board mode)
         self.pidx = 0                # selected parameter
+        # True when the chain must be rebuilt; the rebuild is deferred until no key is waiting so held keys stay responsive.
         self.dirty = False
         self.view = "controls"       # "controls" or "spectrum" (two live spectrograms)
+        # Remembered by the spectrogram view so run() can paint coloured cells over the text.
         self.cell_rows = {}          # screen line -> (x, levels) so run() can colour the spectrogram cells
         self._last_tick = None
         self._new_spectra()
+        # DIFFERS from pedalboard/: pedalboard/ builds through _build(), which falls back to a pass-through Gain and sets self.todo when a pedal
+        # is not implemented. Here every pedal is implemented, so the board is built directly.
         self.board = self._make_board()
         warmup(self.board, self.block)
 
     # ---- building the signal path ------------------------------------------
+    # Build the board for the current mode.
     def _make_board(self):
         if self.mode == "pedal":
             _, cls = self.effects[self.eidx]
             return Board([cls(name="fx")], sr=self.sr, max_block=self.block, channels=1)
         return load_board(self.preset, self.sr, self.block)
 
+    # Build + warm up the new board off the audio thread and hand it to the host for a cross-faded swap.
     def commit(self):
         """Build + warm up the pending board and swap it in (call when no key is arriving)."""
         if not self.dirty:
@@ -127,6 +145,7 @@ class Browser:
             self.host.submit(("board", board))
         return True
 
+    # Send to the audio thread when live, otherwise apply directly.
     def _send(self, event):
         if self.host is not None:
             self.host.submit(event)
@@ -134,21 +153,25 @@ class Browser:
             self.board.apply_event(event)
 
     # ---- navigation -----------------------------------------------------------
+    # The pedal whose parameters are being edited.
     def current(self):
         return self.board.pedals[self.focus] if self.mode == "board" else self.board.pedals[0]
 
     @property
+    # Big name shown on screen.
     def title(self):
         if self.mode == "pedal":
             return pretty(self.effects[self.eidx][0])
         return pretty(type(self.current()).__name__)
 
     @property
+    # (index, total) for the 'pedal x of y' text.
     def position(self):
         if self.mode == "pedal":
             return self.eidx + 1, len(self.effects)
         return self.focus + 1, len(self.board.pedals)
 
+    # Move to the previous/next pedal, wrapping around.
     def step(self, direction):
         """Left (-1) / Right (+1): previous / next pedal."""
         if self.mode == "pedal":
@@ -158,23 +181,29 @@ class Browser:
             self.focus = (self.focus + direction) % len(self.board.pedals)
         self.pidx = 0
 
+    # Jump straight to an effect picked from the list.
     def choose_effect(self, index):
         self.mode, self.eidx, self.pidx, self.dirty = "pedal", index % len(self.effects), 0, True
 
+    # Switch to board mode with the chosen preset.
     def load_preset(self, name):
         self.mode, self.preset, self.focus, self.pidx, self.dirty = "board", name, 0, 0, True
 
+    # Toggle between single-pedal and preset-board mode.
     def switch_mode(self):
         self.mode = "board" if self.mode == "pedal" else "pedal"
         self.focus = self.pidx = 0
         self.dirty = True
 
+    # Move the parameter cursor, wrapping around.
     def select_param(self, direction):
+        # DIFFERS from pedalboard/: pedalboard/ shows no parameters while self.todo is set.
         n = len(self.current().params)
         if n:
             self.pidx = (self.pidx + direction) % n
 
     # ---- parameters -----------------------------------------------------------------
+    # The pedal and the parameter currently selected.
     def _param(self):
         ped = self.current()
         items = list(ped.params.items())
@@ -182,6 +211,7 @@ class Browser:
             return ped, None, None
         return ped, *items[self.pidx % len(items)]
 
+    # Change the selected parameter by 1/40 of its range per step (a ratio for log params; the next choice for choice params).
     def adjust(self, direction, steps=1):
         ped, name, prm = self._param()
         if prm is None:
@@ -195,16 +225,19 @@ class Browser:
             new = v + direction * steps * (prm.max - prm.min) / 40.0
         self._send(("param", ped.name, name, new))
 
+    # Back to the parameter's default value.
     def reset_param(self):
         ped, name, prm = self._param()
         if prm is not None:
             self._send(("param", ped.name, name, prm.default))
 
+    # Flip the focused pedal's bypass.
     def toggle_bypass(self):
         ped = self.current()
         self._send(("bypass", ped.name, not ped.bypass))
 
     # ---- audio connection ----------------------------------------------------------------
+    # Human-readable name of a device for the connect screen.
     def device_name(self, index, kind):
         sd = _sounddevice()
         if sd is None:
@@ -215,6 +248,7 @@ class Browser:
         except Exception:
             return "(default)" if index is None else f"[{index}]"
 
+    # Devices with at least one channel in the wanted direction.
     def device_list(self, kind):
         """[(index, label)] of devices that have input (or output) channels."""
         sd = _sounddevice()
@@ -224,6 +258,7 @@ class Browser:
         return [(i, f"{i:3d}  {d['name']}  ({d[key]} ch, {d['default_samplerate']:.0f} Hz)")
                 for i, d in enumerate(sd.query_devices()) if d[key] > 0]
 
+    # Open the live stream: take the sample rate from the output device, rebuild the board at that rate, start the host.
     def start_audio(self):
         """Open the live stream with the selected devices.  Returns True on success."""
         sd = _sounddevice()
@@ -248,13 +283,16 @@ class Browser:
             return False
 
     # ---- spectrograms ----------------------------------------------------------------
+    # Fresh spectrogram histories (sample rate may have changed).
     def _new_spectra(self):
         self.spec_in, self.spec_out = Spectrogram(self.sr), Spectrogram(self.sr)
         self._last_tick = None
 
+    # Switch between the controls view and the spectrogram view.
     def toggle_view(self):
         self.view = "spectrum" if self.view == "controls" else "controls"
 
+    # Called every loop: add as many spectrogram columns as wall-clock time says (at most 4, so a stall can't flood it).
     def tick(self, now=None):
         """Add one spectrogram column per HOP seconds of wall-clock time (only while audio is live)."""
         now = time.monotonic() if now is None else now
@@ -272,6 +310,7 @@ class Browser:
                 self.spec_out.push(self.host.tap_out.latest(self.spec_out.nfft))
         return n
 
+    # Lay out the screen for the spectrogram view: header, parameters, then two stacked spectrograms.
     def _spectrum_lines(self, width, height):
         ped = self.current()
         pos, total = self.position
@@ -287,6 +326,7 @@ class Browser:
         if self.msg:
             footer.insert(0, ("bad", " " + self.msg[:width - 2]))
         self.cell_rows = {}
+        # Rows available for each of the two spectrograms.
         panel = (height - len(lines) - len(footer) - 2) // 2          # rows per spectrogram (each has a title line)
         if panel < 3:
             lines.append(("bad", " window too small for the spectrograms - make it taller, or press v"[:width]))
@@ -300,6 +340,7 @@ class Browser:
             lines.append(("title", f" {label}   (newest at right, {cols * HOP:.0f} s shown)"[:width]))
             grid, freqs = spec.grid(panel, cols, N_LEVELS), spec.row_freqs(panel)
             marks = {}
+            # Frequency labels on the left: the row nearest each of these frequencies.
             for hz in (100, 300, 1000, 3000, 10000):
                 r = int(np.argmin(np.abs(np.log(freqs / hz))))
                 marks.setdefault(r, freq_label(hz))
@@ -310,6 +351,7 @@ class Browser:
             lines.append(("normal", ""))
         return (lines + footer)[:height]
 
+    # Stop the stream (always clears self.host, even on error).
     def stop_audio(self):
         if self.host is not None:
             try:
@@ -318,6 +360,7 @@ class Browser:
                 self.host = None
 
     # ---- text for the screens (drawing is done elsewhere) ----------------------------------
+    # One-line audio health: LIVE or OFF, sample rate, block size, CPU load, xruns.
     def status_line(self):
         if self.host is None:
             return "AUDIO: OFF (silent browsing)  -  press c to connect"
@@ -326,6 +369,7 @@ class Browser:
         err = f"  ERROR: {self.host.last_error}" if self.host.last_error else ""
         return f"AUDIO: LIVE  {self.sr} Hz / {self.block}  load {load:.0f}%  xruns {s.xruns}{err}"
 
+    # Pedal-specific readouts: the tuner's note, the looper's state.
     def extra_lines(self):
         ped = self.current()
         if hasattr(ped, "note") and hasattr(ped, "cents"):                # Tuner
@@ -336,6 +380,7 @@ class Browser:
             return [f"Loop: {ped.mode}   length {ped.length / self.sr:.2f} s"]
         return []
 
+    # Row of pedal names with the current one in brackets, scrolled to keep it centred.
     def strip(self, width):
         """One line listing the effect names with the current one in brackets, centred."""
         if self.mode == "board":
@@ -350,6 +395,7 @@ class Browser:
         start = max(0, min(pre - width // 2, max(len(text) - width, 0)))
         return text[start:start + width]
 
+    # Parameter list with a 20-character bar for numeric values; scrolls to keep the selected row visible.
     def param_rows(self, width, max_rows):
         ped = self.current()
         items = list(ped.params.items())
@@ -370,14 +416,18 @@ class Browser:
             rows.append(("sel" if sel else "normal", f"{'>' if sel else ' '} {name:<16s} {val}"[:width]))
         return rows
 
+    # Everything drawn on the main screen as (style, text) lines.
     def main_lines(self, width, height):
         """-> [(style, text)] for the main screen (header, name, description, params, strip, keys)."""
+        # DIFFERS from pedalboard/: pedalboard/ wraps _spectrum_lines in try/except NotImplementedError and shows 'NOT WRITTEN YET'.
         if self.view == "spectrum":
             return self._spectrum_lines(width, height)
         self.cell_rows = {}
         ped = self.current()
         pos, total = self.position
         mode = "SINGLE PEDAL" if self.mode == "pedal" else f"PRESET BOARD: {self.preset}"
+        # DIFFERS from pedalboard/: pedalboard/ describes the selected effect class in single-pedal mode, so the description still shows
+        # when the fallback Gain is running.
         summary, body = describe(type(ped))
         lines = [("title", f" PEDALBOARD   mode: {mode}"[:width]),
                  ("dim", self.status_line()[:width]),
@@ -405,6 +455,7 @@ class Browser:
             lines.append(("normal", ""))
         return (lines + footer)[:height]
 
+    # Text for the connect screen.
     def connect_lines(self, width):
         lines = [("title", " CONNECT YOUR GUITAR "), ("normal", "")]
         lines += [("normal", " " + t) for t in CONNECT_TEXT]
@@ -423,6 +474,7 @@ class Browser:
 # ---------------------------------------------------------------------------------------------
 # curses layer
 # ---------------------------------------------------------------------------------------------
+# Modal list picker drawn with curses. Returns the chosen index or None if cancelled.
 def choose_from(stdscr, curses, title, items, start=0):
     """Modal list.  Up/Down/PgUp/PgDn, a letter jumps, Enter selects, Esc cancels.  -> index or None."""
     sel = start
@@ -457,12 +509,14 @@ def choose_from(stdscr, curses, title, items, start=0):
                 sel = hits[0]
 
 
+# Main curses loop: set up colours, draw, read a key (50 ms timeout), dispatch.
 def run(stdscr, b, start_screen):
     import curses
     curses.curs_set(0)
     stdscr.keypad(True)
     stdscr.timeout(50)
     spec_pairs = None
+    # Fallback styles for terminals without colour.
     styles = {"normal": curses.A_NORMAL, "dim": curses.A_DIM, "big": curses.A_BOLD, "sel": curses.A_REVERSE,
               "title": curses.A_REVERSE, "ok": curses.A_BOLD, "bad": curses.A_BOLD}
     if curses.has_colors():
@@ -473,10 +527,12 @@ def run(stdscr, b, start_screen):
             curses.init_pair(k, fg, -1)
             styles[name] = styles[name] | curses.color_pair(k)
         styles["title"] |= curses.A_REVERSE
+        # With 256 colours the spectrogram is drawn as coloured blocks; otherwise as characters.
         if curses.COLORS >= 256 and curses.COLOR_PAIRS > 32:       # coloured spectrogram cells (else plain characters)
             for k, code in enumerate(RAMP_256):
                 curses.init_pair(20 + k, code, code)
             spec_pairs = [curses.color_pair(20 + k) for k in range(N_LEVELS)]
+    # Two screens: 'connect' and 'main'.
     screen = start_screen
     while True:
         h, w = stdscr.getmaxyx()
@@ -495,6 +551,7 @@ def run(stdscr, b, start_screen):
                     except curses.error:
                         pass
         stdscr.refresh()
+        # No key waiting (-1): this is the safe moment to apply a pending pedal change.
         ch = stdscr.getch()
         b.tick()
         if ch == -1:
@@ -503,6 +560,7 @@ def run(stdscr, b, start_screen):
         b.msg = ""
         if ch in (ord("q"), ord("Q")):
             break
+        # Connect-screen keys.
         if screen == "connect":
             if ch in (10, 13, curses.KEY_ENTER, ord("s")):
                 if b.start_audio():
@@ -528,6 +586,7 @@ def run(stdscr, b, start_screen):
             elif ch == 27:
                 screen = "main"
             continue
+        # Main-screen keys (see the module docstring).
         # ---- main screen
         if ch in (curses.KEY_LEFT, ord("a")):
             b.step(-1)
@@ -577,6 +636,7 @@ def run(stdscr, b, start_screen):
     b.stop_audio()
 
 
+# Command-line entry point: parse options, build the Browser, run curses.
 def main(argv=None):
     import curses
     ap = argparse.ArgumentParser(description="Pedalboard terminal interface")
